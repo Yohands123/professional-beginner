@@ -267,7 +267,8 @@ def events_delete(event, _ctx):
     install = uuid4((event.get("pathParameters") or {}).get("install_id"))
     if not install:
         raise HttpError(400, "That isn't a usage-data ID.")
-    store.suppress_install(install)
+    store.suppress_install(install)  # source of truth (jobs export it)
+    jobs.mark_suppressed(install)    # Athena's exclusion list sees it before we say so
     return {"suppressed": True, "note": "Excluded from training now; removed from storage within a month."}
 
 

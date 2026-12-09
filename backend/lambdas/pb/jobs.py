@@ -17,7 +17,8 @@ from datetime import datetime, timezone
 
 import boto3
 
-from .schema import DATABASE, EVENT_COLUMNS, EVENTS_TABLE, SESSIONS_TABLE, SUPPRESSED_TABLE
+from .schema import (DATABASE, EVENT_COLUMNS, EVENTS_PREFIX, EVENTS_TABLE, SESSIONS_TABLE, SUPPRESSED_PREFIX,
+                     SUPPRESSED_TABLE)
 
 DT = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -77,8 +78,18 @@ def _delete(s3, bucket: str, keys: list[str]) -> None:
 
 # ---------------- suppression list ----------------
 
+def mark_suppressed(install_id: str, s3=None) -> None:
+    """Visible to Athena at once (pb_events.suppressed_installs reads every file under suppressed/),
+    so the API only says "excluded" after training queries can see it."""
+    s3 = s3 or boto3.client("s3")
+    bucket, _ = _env()
+    s3.put_object(Bucket=bucket, Key=f"{SUPPRESSED_PREFIX}id-{install_id}.json",
+                  Body=(json.dumps({"install_id": install_id}) + "\n").encode(), ContentType="application/json")
+
+
 def export_suppressed(ddb=None, s3=None) -> int:
-    """DynamoDB suppression table -> s3://<bucket>/suppressed/list.json (JSON lines) for Athena."""
+    """DynamoDB suppression table -> s3://<bucket>/suppressed/list.json (JSON lines) for Athena.
+    Per-ID marker files already covered by the new list are then removed (never ones it doesn't cover)."""
     ddb = ddb or boto3.client("dynamodb")
     s3 = s3 or boto3.client("s3")
     bucket, _ = _env()
@@ -87,7 +98,9 @@ def export_suppressed(ddb=None, s3=None) -> int:
                                                     ProjectionExpression="install_id"):
         ids += [i["install_id"]["S"] for i in page.get("Items", [])]
     body = "".join(json.dumps({"install_id": i}) + "\n" for i in sorted(set(ids)))
-    s3.put_object(Bucket=bucket, Key="suppressed/list.json", Body=body.encode(), ContentType="application/json")
+    s3.put_object(Bucket=bucket, Key=f"{SUPPRESSED_PREFIX}list.json", Body=body.encode(), ContentType="application/json")
+    covered = {f"{SUPPRESSED_PREFIX}id-{i}.json" for i in ids}
+    _delete(s3, bucket, [k for k in _keys(s3, bucket, SUPPRESSED_PREFIX) if k in covered])
     return len(ids)
 
 
@@ -162,10 +175,10 @@ def purge_suppressed(athena=None, s3=None, ddb=None) -> dict:
             f"UNLOAD (SELECT {cols} FROM {DATABASE}.{EVENTS_TABLE} WHERE dt = '{dt}' "
             f"AND install_id NOT IN (SELECT install_id FROM {DATABASE}.{SUPPRESSED_TABLE})) "
             f"TO 's3://{bucket}/{staging}' WITH (format = 'PARQUET', compression = 'SNAPPY')", athena)
-        old = _keys(s3, bucket, f"events/dt={dt}/")
+        old = _keys(s3, bucket, f"{EVENTS_PREFIX}dt={dt}/")
         new = _keys(s3, bucket, staging)
         for k in new:
-            s3.copy_object(Bucket=bucket, Key=f"events/dt={dt}/purged-{k.rsplit('/', 1)[-1]}",
+            s3.copy_object(Bucket=bucket, Key=f"{EVENTS_PREFIX}dt={dt}/purged-{k.rsplit('/', 1)[-1]}",
                            CopySource={"Bucket": bucket, "Key": k})
         _delete(s3, bucket, old + new)
     return {"partitions": len(dts)}

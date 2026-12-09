@@ -107,10 +107,10 @@ class ProfessionalBeginnerStack(Stack):
                 parameters={"classification": "parquet", "schema_version": str(schema.SCHEMA_VERSION),
                             "projection.enabled": "true", "projection.dt.type": "date",
                             "projection.dt.format": "yyyy-MM-dd", "projection.dt.range": "2026-01-01,NOW",
-                            "storage.location.template": f"s3://{events_bucket.bucket_name}/events/dt=${{dt}}/"},
+                            "storage.location.template": f"s3://{events_bucket.bucket_name}/{schema.EVENTS_PREFIX}dt=${{dt}}/"},
                 partition_keys=[col("dt")],
                 storage_descriptor=glue.CfnTable.StorageDescriptorProperty(
-                    location=f"s3://{events_bucket.bucket_name}/events/",
+                    location=f"s3://{events_bucket.bucket_name}/{schema.EVENTS_PREFIX}",
                     input_format="org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat",
                     output_format="org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat",
                     serde_info=glue.CfnTable.SerdeInfoProperty(
@@ -121,7 +121,7 @@ class ProfessionalBeginnerStack(Stack):
             table_input=glue.CfnTable.TableInputProperty(
                 name=schema.SUPPRESSED_TABLE, table_type="EXTERNAL_TABLE", parameters={"classification": "json"},
                 storage_descriptor=glue.CfnTable.StorageDescriptorProperty(
-                    location=f"s3://{events_bucket.bucket_name}/suppressed/",
+                    location=f"s3://{events_bucket.bucket_name}/{schema.SUPPRESSED_PREFIX}",
                     input_format="org.apache.hadoop.mapred.TextInputFormat",
                     output_format="org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat",
                     serde_info=glue.CfnTable.SerdeInfoProperty(serialization_library="org.openx.data.jsonserde.JsonSerDe"),
@@ -139,7 +139,7 @@ class ProfessionalBeginnerStack(Stack):
             delivery_stream_type="DirectPut",
             extended_s3_destination_configuration=firehose.CfnDeliveryStream.ExtendedS3DestinationConfigurationProperty(
                 bucket_arn=bucket_arn, role_arn=fh_role.role_arn,
-                prefix="events/dt=!{timestamp:yyyy-MM-dd}/",
+                prefix=f"{schema.EVENTS_PREFIX}dt=!{{timestamp:yyyy-MM-dd}}/",
                 error_output_prefix="errors/!{firehose:error-output-type}/dt=!{timestamp:yyyy-MM-dd}/",
                 compression_format="UNCOMPRESSED",  # Parquet is compressed (Snappy) by the serializer
                 # Record format conversion requires a buffer of at least 64 MB.
@@ -260,6 +260,10 @@ class ProfessionalBeginnerStack(Stack):
         # ---------- usage data: deletion + scheduled jobs ----------
         f_events_delete = fn("EventsDelete", "events_delete", memory=256)
         suppressed.grant(f_events_delete, "dynamodb:PutItem")
+        f_events_delete.add_to_role_policy(iam.PolicyStatement(  # only the marker files Athena reads
+            actions=["s3:PutObject"], resources=[events_bucket.arn_for_objects(f"{schema.SUPPRESSED_PREFIX}id-*")]))
+        f_events_delete.add_to_role_policy(iam.PolicyStatement(
+            actions=["kms:Encrypt", "kms:GenerateDataKey"], resources=[events_key.key_arn]))
         suppressed.grant(f_events, "dynamodb:GetItem")  # ignore events from suppressed installs
         f_job_sessions = fn("JobSessions", "job_sessions", timeout=600, memory=256)
         f_job_purge = fn("JobPurge", "job_purge", timeout=900, memory=256)

@@ -28,6 +28,10 @@ EVENT_COLUMNS = [
     ("final_services", "array<string>"),
 ]
 
+# Parquet (v2) lives under its own prefix so older JSON objects can never be read as Parquet.
+EVENTS_PREFIX = "events_v2/"
+SUPPRESSED_PREFIX = "suppressed/"
+
 DATABASE = "pb_events"
 EVENTS_TABLE = "events"
 SUPPRESSED_TABLE = "suppressed_installs"   # Glue table over s3://<bucket>/suppressed/ (JSON lines)
