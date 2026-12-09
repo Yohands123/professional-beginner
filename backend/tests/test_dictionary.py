@@ -1,0 +1,56 @@
+import re
+from pathlib import Path
+
+from pb import telemetry
+
+
+DICTIONARY = Path(__file__).resolve().parents[2] / "ml" / "DATA_DICTIONARY.md"
+
+
+class EventProbe(dict):
+    """Record optional fields the sanitizer checks even if our sample omits them."""
+
+    def __init__(self, fields):
+        super().__init__(fields)
+        self.fields_read = set()
+
+    def get(self, key, default=None):
+        self.fields_read.add(key)
+        return super().get(key, default)
+
+    def __getitem__(self, key):
+        self.fields_read.add(key)
+        return super().__getitem__(key)
+
+
+def test_dictionary_covers_sanitized_event_fields():
+    fields = re.findall(r"^\| `([a-z_]+)` \|", DICTIONARY.read_text(encoding="utf-8"), re.MULTILINE)
+    assert len(fields) == len(set(fields)), "The dictionary contains duplicate event fields"
+    documented = set(fields)
+    probes = [
+        EventProbe({
+            "type": kind,
+            "mode": "beginner",
+            "region": "ca-central-1",
+            "service_id": "ec2",
+            "question_id": "traffic",
+            "answer_value": "not_sure",
+            "check_name": "ec2_imdsv2",
+            "check_ok": True,
+            "seconds": 45,
+            "app_tags": ["python"],
+            "plan_services": ["budget", "ec2"],
+            "final_services": ["ec2"],
+            "unlisted_field": "drop this",
+        })
+        for kind in sorted(telemetry.EVENT_TYPES)
+    ]
+    _, sanitized = telemetry.clean_batch({
+        "install_id": "1d6a100e-ca24-4c2d-ba21-cc347e7acbbe",
+        "events": probes,
+    })
+    assert len(sanitized) == len(probes)
+    emitted = set().union(*sanitized)
+    read = set().union(*(probe.fields_read for probe in probes))
+    assert emitted == documented
+    assert read <= documented, f"Document and check additional input fields: {read - documented}"

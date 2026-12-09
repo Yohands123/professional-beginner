@@ -17,7 +17,7 @@ Install Node.js 22 or newer, Python 3.12, and the current AWS CLI v2. In PowerSh
 ```powershell
 npm install -g aws-cdk
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r backend/tests/requirements.txt
 cdk --version
 ```
 
