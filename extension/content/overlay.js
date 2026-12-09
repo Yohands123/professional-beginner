@@ -55,7 +55,7 @@
         }
         return;
       default:
-        if (msg.type.startsWith("fill.") && globalThis.PBFill && step) {
+        if (msg.type.startsWith("fill.") && globalThis.PBFill && step && api.owns) {
           globalThis.PBFill.handle(msg, api).then(reply, () => reply({ error: "fill failed" }));
           return true;
         }
@@ -395,6 +395,7 @@ button:focus-visible{outline:2px solid #5EC8E5;outline-offset:2px}
   const api = {
     send,
     get step() { return step; },
+    get owns() { return Boolean(target) || (TOP && !otherFrameWon); }, // only one frame fills
     rerender: () => step && showCard(cardMode || "step"),
     reposition: queueReposition,
   };

@@ -11,12 +11,18 @@ Each entry:
   substeps      ordered UI hints: what to spotlight and what the card says
                 target: {"text": [...], "label": [...]} matched against visible
                 buttons / labels (never input values)
+                fill (optional): what "Fill it for me" may type on this substep, e.g.
+                {"field": {"label": [...]}, "kind": "text", "value": "{name}"}.
+                Only fields listed here are ever filled. The extension's
+                lib/fill-policy.js re-checks every entry; _check_fill() below
+                rejects unsafe entries at import time as a second line.
   checks        names from checks.REGISTRY, with params pulled from the plan
   aws_handles / you_handle   one-line shared-responsibility split
 
 Services not in this catalog are still allowed in a plan; they get AI-written
 steps, no spotlight, and a manual "I did it" confirmation.
 """
+import re
 
 CATALOG = {
     "vpc": {
@@ -28,12 +34,15 @@ CATALOG = {
         "pillar": "security",
         "substeps": [
             {"id": "vpc_and_more", "target": {"text": ["VPC and more"]},
+             "fill": [{"field": {"label": ["Resources to create"]}, "kind": "radio", "value": "VPC and more"}],
              "beginner": "Pick 'VPC and more'. It builds the network, public and private subnets for you in one go.",
              "pro": "Choose 'VPC and more' (VPC + subnets + route tables)."},
             {"id": "name", "target": {"label": ["Name tag auto-generation", "Auto-generate"]},
+             "fill": [{"field": {"label": ["Name tag auto-generation", "Auto-generate"]}, "kind": "text", "value": "{name}"}],
              "beginner": "Name it {name} so you can find it later.",
              "pro": "Name tag: {name}."},
             {"id": "nat", "target": {"label": ["NAT gateways"]},
+             "fill": [{"field": {"label": ["NAT gateways ($)", "NAT gateways"]}, "kind": "radio", "value": "None"}],
              "beginner": "Set NAT gateways to None. A NAT gateway costs about $35/month even when idle.",
              "pro": "NAT gateways: None (cost)."},
             {"id": "create", "target": {"text": ["Create VPC"]},
@@ -57,6 +66,8 @@ CATALOG = {
         "pillar": "security",
         "substeps": [
             {"id": "name", "target": {"label": ["Security group name"]},
+             "fill": [{"field": {"label": ["Security group name"]}, "kind": "text", "value": "{name}"},
+                      {"field": {"label": ["Description"]}, "kind": "text", "value": "Web traffic for {name}"}],
              "beginner": "Name it {name}. A security group is a firewall for your server.",
              "pro": "Name: {name}, VPC: {vpc_name}."},
             {"id": "https", "target": {"text": ["Add rule"]},
@@ -86,9 +97,11 @@ CATALOG = {
         "pillar": "cost",
         "substeps": [
             {"id": "name", "target": {"label": ["Name"]},
+             "fill": [{"field": {"label": ["Name"]}, "kind": "text", "value": "{name}"}],
              "beginner": "Name your server {name}.",
              "pro": "Name: {name}."},
             {"id": "type", "target": {"label": ["Instance type"]},
+             "fill": [{"field": {"label": ["Instance type"]}, "kind": "select", "value": "{instance_type}"}],
              "beginner": "Pick {instance_type}. It's small, cheap, and enough for your expected users.",
              "pro": "Instance type: {instance_type}."},
             {"id": "network", "target": {"text": ["Edit"], "label": ["Network settings"]},
@@ -116,15 +129,19 @@ CATALOG = {
         "pillar": "reliability",
         "substeps": [
             {"id": "engine", "target": {"text": ["{engine_label}"]},
+             "fill": [{"field": {"label": ["Engine type", "Engine options"]}, "kind": "radio", "value": "{engine_label}"}],
              "beginner": "Choose {engine_label}. Your code needs this kind of database.",
              "pro": "Engine: {engine_label}."},
             {"id": "template", "target": {"text": ["Free tier", "Sandbox", "Dev/Test"]},
+             "fill": [{"field": {"label": ["Templates"]}, "kind": "radio", "value": "Free tier"}],
              "beginner": "Pick the smallest template so you don't pay for a big database.",
              "pro": "Template: smallest available."},
             {"id": "secret", "target": {"label": ["Credentials management", "Manage master credentials in AWS Secrets Manager"]},
+             "fill": [{"field": {"label": ["Manage master credentials in AWS Secrets Manager"]}, "kind": "checkbox", "value": "on"}],
              "beginner": "Let AWS keep the password in Secrets Manager. Never type it into this tool.",
              "pro": "Credentials: managed in Secrets Manager."},
             {"id": "public", "target": {"label": ["Public access"]},
+             "fill": [{"field": {"label": ["Public access"]}, "kind": "radio", "value": "No"}],
              "beginner": "Set Public access to No. Your database should only talk to your server.",
              "pro": "Public access: No."},
             {"id": "sg", "target": {"label": ["VPC security group"]},
@@ -155,6 +172,7 @@ CATALOG = {
              "beginner": "Pick EC2 → CPUUtilization for {instance_name}.",
              "pro": "Metric: AWS/EC2 CPUUtilization, {instance_name}."},
             {"id": "threshold", "target": {"label": ["than…", "Threshold"]},
+             "fill": [{"field": {"label": ["than…", "Define the threshold value"]}, "kind": "text", "value": "80"}],
              "beginner": "Alert when CPU is above 80%. That usually means trouble or a traffic spike.",
              "pro": "Threshold: > 80 for 2 datapoints."},
             {"id": "notify", "target": {"text": ["Create new topic"], "label": ["Send a notification to"]},
@@ -178,9 +196,11 @@ CATALOG = {
         "pillar": "security",
         "substeps": [
             {"id": "name", "target": {"label": ["Bucket name"]},
+             "fill": [{"field": {"label": ["Bucket name"]}, "kind": "text", "value": "{name}"}],
              "beginner": "Bucket names are global. Try {name} plus something unique.",
              "pro": "Name: {name}-<suffix>."},
             {"id": "block", "target": {"label": ["Block all public access"]},
+             "fill": [{"field": {"label": ["Block all public access"]}, "kind": "checkbox", "value": "on"}],
              "beginner": "Keep 'Block all public access' ON. Files stay private unless your app shares them.",
              "pro": "Block Public Access: on."},
             {"id": "create", "target": {"text": ["Create bucket"]},
@@ -205,6 +225,7 @@ CATALOG = {
              "beginner": "Pick 'Monthly cost budget'. AWS emails you before you overspend.",
              "pro": "Template: Monthly cost budget."},
             {"id": "amount", "target": {"label": ["Enter your budgeted amount"]},
+             "fill": [{"field": {"label": ["Enter your budgeted amount ($)", "Enter your budgeted amount"]}, "kind": "text", "value": "{amount}"}],
              "beginner": "Set it to ${amount}. You can change it anytime.",
              "pro": "Amount: ${amount}."},
             {"id": "create", "target": {"text": ["Create budget"]},
@@ -218,6 +239,33 @@ CATALOG = {
 
 # Free-text AI steps are allowed for anything else, but capped.
 MAX_CUSTOM_STEPS = 5
+
+# Autofill guardrail for catalog data (mirrors the strictest parts of extension/lib/fill-policy.js).
+FILL_KINDS = {"text", "textarea", "select", "radio", "checkbox", "toggle"}
+_SECRET_LABEL = re.compile(r"(?i)pass(word|phrase|wd)?|secret|token|api[\s_-]?key|access[\s_-]?key|private[\s_-]?key|credential")
+_SAFE_SWITCH = re.compile(r"(?i)secrets manager|block (all )?public access|encrypt")
+_UNSAFE_VALUE = re.compile(r"(?i)0\.0\.0\.0/0|::/0|\banywhere\b|all traffic|0\s*-\s*65535|\"\*\"")
+
+
+def _check_fill(catalog: dict) -> None:
+    for sid, entry in catalog.items():
+        for sub in entry["substeps"]:
+            for f in sub.get("fill", []):
+                labels = " ".join(f["field"]["label"])
+                if f["kind"] not in FILL_KINDS:
+                    raise ValueError(f"{sid}.{sub['id']}: fill kind {f['kind']!r} not allowed")
+                if _UNSAFE_VALUE.search(str(f["value"])):
+                    raise ValueError(f"{sid}.{sub['id']}: unsafe fill value")
+                if _SECRET_LABEL.search(labels) and not (f["kind"] in {"checkbox", "toggle"} and _SAFE_SWITCH.search(labels)):
+                    raise ValueError(f"{sid}.{sub['id']}: secret-looking field can't be filled")
+                if any(re.fullmatch(r"(?i)public(ly)? access(ible)?", lb) for lb in f["field"]["label"]) \
+                        and str(f["value"]).lower() not in {"no", "off", "false"}:
+                    raise ValueError(f"{sid}.{sub['id']}: public access may only be set to No")
+                if sub["id"] in {"create", "launch"}:
+                    raise ValueError(f"{sid}.{sub['id']}: never fill the final step")
+
+
+_check_fill(CATALOG)
 
 
 def resolve_params(service_id: str, plan_params: dict | None) -> dict:

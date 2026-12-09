@@ -10,6 +10,9 @@
 import { CONFIG } from "../config.js";
 import { validate, senderKind, routeAllowed, SCHEMA_VERSION } from "../lib/messages.js";
 import { redact } from "../lib/redact.js";
+import "../lib/fill-policy.js"; // sets globalThis.PBFillPolicy (shared with the content script)
+
+const Policy = globalThis.PBFillPolicy;
 
 const S = chrome.storage.session;
 const L = chrome.storage.local;
@@ -439,7 +442,8 @@ async function buildStep(g) {
     serviceId: svc.id, title: entry.title, index: g.substepIdx, total: subs.length,
     substepId: sub.id, text: fillText(sub[mode] || sub.beginner, params), target,
     urlMatch: entry.url_match, awsHandles: entry.aws_handles, youHandle: entry.you_handle,
-    fill: [], warn, mode,
+    // Only fields the catalog lists for this substep, checked by the policy before they reach the page.
+    fill: Policy.resolve(sub.fill || [], params), warn, mode,
   };
 }
 
@@ -709,6 +713,22 @@ async function handle(m, sender, kind) {
       poll.hidden = m.hidden;
       if (m.hidden) stopPolling();
       else schedulePoll(0);
+      return {};
+    }
+    case "fill.preview":
+    case "fill.apply":
+    case "fill.undo": {
+      const g = await getGuide();
+      if (!g?.tabId) throw new UserError("Open the console page first.");
+      const res = await sendToTab(g.tabId, { type: m.type });
+      if (!res) throw new UserError("I can't see the form yet. Wait for the page to load.");
+      return res;
+    }
+    case "fill.result": {
+      const g = await getGuide();
+      if (g?.tabId !== sender.tab?.id) return {};
+      if (m.undone !== undefined) status(`Undid ${Number(m.undone) || 0} field${m.undone === 1 ? "" : "s"} I filled.`);
+      else status(`Filled ${m.filled.length} field${m.filled.length === 1 ? "" : "s"}${m.blocked.length ? `, left ${m.blocked.length} to you` : ""}. Review, then click the final button yourself.`);
       return {};
     }
     case "telemetry.track": return { queued: await track(m.event) };

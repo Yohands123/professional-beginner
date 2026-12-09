@@ -15,7 +15,7 @@
   "content_scripts": [
     {
       "matches": ["https://*.console.aws.amazon.com/*", "https://console.aws.amazon.com/*"],
-      "js": ["content/overlay.js"],
+      "js": ["lib/fill-policy.js", "content/fill.js", "content/overlay.js"],
       "all_frames": true,
       "run_at": "document_idle"
     }
