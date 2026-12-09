@@ -12,7 +12,7 @@
 //   (see senderKind()). The content script runs inside the AWS console page, so it
 //   may only send the few "content" types below and can never call the API.
 // - Payloads are validated by shape (validate()); unknown types are rejected.
-// - All text in payloads is untrusted. Render it with textContent, never innerHTML.
+// - All text in payloads is untrusted. Render it with textContent only (never as HTML).
 // - No message ever carries AWS keys, passwords or input values.
 //
 // SIDE PANEL SCREEN CONTRACT (Codex: signin, settings, projects, finish, beaker)

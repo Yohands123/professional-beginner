@@ -67,7 +67,9 @@ class ProfessionalBeginnerStack(Stack):
                                   block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
                                   enforce_ssl=True,
                                   lifecycle_rules=[s3.LifecycleRule(expiration=Duration.days(365))],
-                                  removal_policy=RemovalPolicy.DESTROY, auto_delete_objects=True)
+                                  # No auto-delete helper Lambda (it needs wildcard S3 actions). The bucket is
+                                  # kept on `cdk destroy`; README explains how to empty and delete it.
+                                  removal_policy=RemovalPolicy.RETAIN)
         fh_role = iam.Role(self, "FirehoseRole", assumed_by=iam.ServicePrincipal("firehose.amazonaws.com"))
         events_bucket.grant_write(fh_role)
         stream = firehose.CfnDeliveryStream(self, "EventsStream",

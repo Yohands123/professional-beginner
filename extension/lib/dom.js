@@ -11,7 +11,7 @@ export function h(tag, attrs = {}, ...children) {
     else if (k === "class") el.className = v;
     else if (k === "text") el.textContent = v;
     else if (k === "value") el.value = v; // our own values only (e.g. a pre-filled repo URL)
-    else if (/^(innerHTML|outerHTML|srcdoc)$/i.test(k)) throw new Error("HTML is not allowed");
+    else if (/html$|^srcdoc$|^on/i.test(k)) throw new Error("HTML and inline handlers are not allowed");
     else el.setAttribute(k, v === true ? "" : String(v));
   }
   for (const c of children.flat()) {

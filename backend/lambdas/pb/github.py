@@ -37,6 +37,8 @@ def parse_repo_url(url: str) -> tuple[str, str]:
     owner, repo = m.group(1), m.group(2)
     if repo.endswith(".git"):
         repo = repo[:-4]
+    if not repo or set(repo) <= {"."}:
+        raise RepoError("Use a public repo link like https://github.com/owner/repo")
     return owner, repo
 
 

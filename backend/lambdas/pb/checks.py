@@ -272,7 +272,14 @@ def rds_port_only_from_sg(clients, p):
                                    f"Port {port} allows IP ranges, not just your server.",
                                    f"Replace IP-range rules with a rule allowing {port} from {p['sg_name']}.",
                                    level="advice")
-            if web and any(pair.get("GroupId") == web["GroupId"] for pair in perm.get("UserIdGroupPairs", [])):
+            pairs = perm.get("UserIdGroupPairs", [])
+            others = [pair for pair in pairs if not web or pair.get("GroupId") != web["GroupId"]]
+            if others or perm.get("PrefixListIds"):
+                return CheckResult("rds_port_only_from_sg", False,
+                                   f"Port {port} allows other sources, not just your server.",
+                                   f"Remove every rule on {port} except the one from {p['sg_name']}.",
+                                   level="advice")
+            if web and pairs:
                 allowed_from_web = True
     if allowed_from_web:
         return CheckResult("rds_port_only_from_sg", True, f"Only {p['sg_name']} can reach port {port}.", level="advice")

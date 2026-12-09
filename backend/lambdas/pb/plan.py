@@ -8,6 +8,23 @@ from .catalog import CATALOG, MAX_CUSTOM_STEPS
 PILLARS = {"security", "reliability", "performance", "cost", "operational", "sustainability"}
 STATUSES = {"needed", "recommended"}
 
+# Fixed vocabulary for questionnaire ids and option values. The planner is told to use it,
+# and anonymous telemetry keeps ONLY these (anything else could carry identifying text).
+QUESTION_IDS = {
+    "traffic", "expected_users", "traffic_pattern", "needs_database", "database_engine", "file_uploads",
+    "user_logins", "background_jobs", "realtime", "budget", "uptime", "compute_choice", "deploy_method",
+    "custom_domain", "email_sending", "data_sensitivity", "backups", "environment", "region_preference",
+}
+ANSWER_VALUES = {
+    "yes", "no", "not_sure", "none", "low", "medium", "high",
+    "under_100", "100_1k", "1k_10k", "over_10k", "steady", "spiky",
+    "postgres", "mysql", "mariadb", "dynamodb", "mongodb", "redis",
+    "ec2", "lambda", "ecs", "lightsail", "static", "container",
+    "single_az", "multi_az", "under_10", "10_50", "50_200", "over_200",
+    "best_effort", "business_hours", "always_on", "dev", "prod", "both",
+    "manual", "git_push", "docker", "public", "internal", "sensitive",
+}
+
 PLAN_SCHEMA = {
     "type": "object",
     "required": ["app_summary", "confidence", "services", "questions", "left_out"],
