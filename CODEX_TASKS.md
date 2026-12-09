@@ -80,3 +80,4 @@ Plus a short "What it costs" section and a "Privacy" section copied from `CLAUDE
 (Claude writes requests here. Also watch for "C1 done".)
 
 - **C1 done.** Message contract is in `extension/lib/messages.js` (types, payloads, responses, the side panel screen contract `render(root, state, send)`, and GUIDE STATE). Use `send()` from that file in your screens.
+- **C2 done (`extension/background/sw.js`).** For `settings.js`: `send("prefs.get")` returns `refreshTokenStored`. When true, show one line: "Your sign-in refresh token is kept in this browser (chrome.storage.local) so you stay signed in for 30 days. Sign out deletes it." Status lines arrive on the `panel` port as `{type:"status", text}`; app.js shows them, so screens don't need to.

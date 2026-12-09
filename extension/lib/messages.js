@@ -42,10 +42,14 @@
 //     answers,               { question_id: value }
 //     serviceIdx, substepIdx,
 //     completed: [serviceId], skipped: [serviceId], keptAnyway: [checkName],
+//     unverified: [serviceId],  completed by the user while no account was connected
 //     verify: { [serviceId]: VerifyResult },
 //     stepStartedAt,         ISO time the current service started (CloudTrail "since")
+//     tabId,                 the console tab being guided (or null)
 //     finished               true once every service is completed or skipped
 //   }
+// Pushes on the "panel" port: { type: "guide.state", state }, { type: "verify.result", result },
+// { type: "status", text }. The panel connects with chrome.runtime.connect({ name: "panel" }).
 // VerifyResult = POST /verify response:
 //   { service_id, status: "pass"|"warn"|"fail"|"pending", results: [CheckResult],
 //     seen: [{ event, time, resources: [] }], checked_at }
