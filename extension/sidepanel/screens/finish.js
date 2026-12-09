@@ -21,10 +21,11 @@ export function render(root, state, send) {
   }, 0);
   const catalog = state.catalog || state.me?.catalog || {};
 
+  let savedOnDevice = guide.save === true;
   const confirmation = h("div", { hidden: true });
   const yes = button("Yes", () => choose(yes, true), "primary");
   const discard = button("Delete", () => {
-    if (guide.save) {
+    if (savedOnDevice) {
       confirmation.hidden = false;
       discard.disabled = true;
       yes.disabled = true;
@@ -62,9 +63,15 @@ export function render(root, state, send) {
         } else {
           const current = await send("guide.state");
           if (!current || current.sessionId !== guide.sessionId) throw new Error("This guide is no longer active.");
-          await send("guide.save", { save: keep });
-          if (!keep && PROJECT_ID.test(guide.projectId || "")) {
-            await send("api.call", { method: "DELETE", path: `/projects/${guide.projectId}` });
+          const result = await send("guide.save", { save: keep });
+          if (keep && !result?.remoteSaved) {
+            savedOnDevice = result?.local === true;
+            throw new Error(savedOnDevice
+              ? "Saved in this browser. Online save failed. Try again."
+              : "Saving failed. Try again.");
+          }
+          if (!keep && PROJECT_ID.test(current.projectId || "")) {
+            await send("api.call", { method: "DELETE", path: `/projects/${current.projectId}` });
           }
           await send("guide.stop");
           state.set({ guide: null });

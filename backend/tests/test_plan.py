@@ -65,3 +65,13 @@ def test_question_adds_not_sure_and_uses_valid_recommendation():
 def test_empty_services_are_rejected():
     with pytest.raises(PlanError, match="plan has no services"):
         normalize_plan({"services": []})
+
+
+@pytest.mark.parametrize("includes_budget", [False, True])
+def test_budget_is_present_and_last(includes_budget):
+    services = [service(), service(id="rds")]
+    if includes_budget:
+        services.insert(0, service(id="budget"))
+    plan = normalize_plan({"services": services})
+    assert [entry["id"] for entry in plan["services"]] == ["ec2", "rds", "budget"]
+    assert [entry["order"] for entry in plan["services"]] == [1, 2, 3]

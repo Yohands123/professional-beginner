@@ -47,13 +47,14 @@ export function render(root, state, send) {
     confirmDelete.focus();
   }, "warn");
 
-  async function signOut(accountNotice = null) {
-    const auth = await send("auth.signOut");
+  function showSignIn(auth, accountNotice = null) {
     state.set({ auth, me: null, guide: null, plan: null, draft: null, answers: {}, accountNotice });
     state.go("signin");
   }
 
-  const signOutButton = button("Sign out", () => busy(signOutButton, root, () => signOut()));
+  const signOutButton = button("Sign out", () => busy(signOutButton, root, async () => {
+    showSignIn(await send("auth.signOut"));
+  }));
   const cancel = button("Cancel", () => {
     confirm.hidden = true;
     deleteButton.focus();
@@ -62,19 +63,25 @@ export function render(root, state, send) {
     cancel.disabled = true;
     signOutButton.disabled = true;
     deleteButton.disabled = true;
+    let dataDeleted = false;
     try {
-      await send("api.call", { method: "DELETE", path: "/me" });
-      const notice = `Your profile and saved projects were deleted. ${ROLE_NOTICE}`;
+      const result = await send("api.call", { method: "DELETE", path: "/me" });
+      dataDeleted = true;
+      const deleted = result?.account_deleted
+        ? "Your sign-in account, profile, and saved projects were deleted."
+        : "Your profile and saved projects were deleted.";
+      const notice = `${deleted} ${ROLE_NOTICE}`;
       confirm.replaceChildren(h("p", { role: "status" }, notice));
-      await signOut(notice);
+      const auth = await send("auth.state");
+      showSignIn(auth.signedIn ? await send("auth.signOut") : auth, notice);
     } finally {
       cancel.disabled = false;
       signOutButton.disabled = false;
-      deleteButton.disabled = false;
+      deleteButton.disabled = dataDeleted;
     }
   }), "warn");
   confirm.append(
-    h("p", {}, "Delete your profile and saved projects? This clears your saved plans and signs you out."),
+    h("p", {}, "Delete your sign-in account, profile, and saved projects? You’ll be signed out."),
     h("div", { class: "row" }, cancel, confirmDelete),
   );
   const preferences = h("fieldset", { style: "border:0;padding:0;margin:0;min-width:0", "aria-label": "Preferences" },

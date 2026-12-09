@@ -21,6 +21,8 @@ python -m venv .venv
 cdk --version
 ```
 
+Install Gitleaks with `winget install --exact --id Gitleaks.Gitleaks` on Windows or `brew install gitleaks` on macOS. Enable the repository's pre-commit secret scan with `git config core.hooksPath .githooks`. [Gitleaks installation](https://github.com/gitleaks/gitleaks#installing)
+
 Use a named AWS CLI profile for your MFA-protected IAM administrator. Grant that administrator the AWS-managed `SignInLocalDevelopmentAccess` permission for browser-based CLI sign-in. Replace the region below if you chose a different one. Select your IAM administrator when the browser opens. The CLI keeps the temporary session on your developer machine. The extension uses Cognito and the separate read-only role. [AWS CLI installation](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) · [Browser-based CLI sign-in](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html) · [CDK setup](https://docs.aws.amazon.com/cdk/v2/guide/getting-started.html)
 
 ```powershell
