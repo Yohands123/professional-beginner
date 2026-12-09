@@ -92,6 +92,19 @@ function showStatus(text) {
   statusEl.textContent = app.status;
 }
 
+// Sticky line while the background keeps retrying "Delete my usage data".
+const PENDING_TEXT = "Usage data stopped. Deletion pending, retrying…";
+const deletionEl = document.createElement("p");
+deletionEl.className = "notice";
+deletionEl.setAttribute("role", "status");
+deletionEl.hidden = true;
+deletionEl.style.cssText = "margin:0;padding:6px 14px;background:var(--panel)";
+statusEl.before(deletionEl);
+function showDeletionPending(pending) {
+  deletionEl.hidden = !pending;
+  deletionEl.textContent = pending ? PENDING_TEXT : "";
+}
+
 // ------------------------------------------------------------ background port (status, guide pushes)
 
 function connect() {
@@ -100,6 +113,8 @@ function connect() {
     if (!msg || typeof msg.type !== "string") return;
     if (msg.type === "status") {
       if (msg.text) showStatus(msg.text);
+    } else if (msg.type === "usage.deletion") {
+      showDeletionPending(msg.pending === true);
     } else if (msg.type === "guide.state") {
       app.guide = msg.state || null;
       if (app.guide?.finished && app.screen === "guide") go("finish");
@@ -122,6 +137,7 @@ async function boot() {
   try {
     app.auth = await send("auth.state");
     app.prefs = await send("prefs.get");
+    showDeletionPending(app.prefs.usageDeletionPending === true);
   } catch (e) {
     showStatus(e.message);
   }

@@ -49,7 +49,8 @@
 //     finished               true once every service is completed or skipped
 //   }
 // Pushes on the "panel" port: { type: "guide.state", state }, { type: "verify.result", result },
-// { type: "status", text }. The panel connects with chrome.runtime.connect({ name: "panel" }).
+// { type: "status", text }, { type: "usage.deletion", pending }. The panel connects with
+// chrome.runtime.connect({ name: "panel" }).
 // VerifyResult = POST /verify response:
 //   { service_id, status: "pass"|"warn"|"fail"|"pending", results: [CheckResult],
 //     seen: [{ event, time, resources: [] }], checked_at }
@@ -236,9 +237,10 @@ export const TYPES = {
 
   "telemetry.deleteMine": {
     from: ["panel"],
-    desc: "Delete my usage data: DELETE /events/{install_id} (no auth), then forget the ID and queue and turn usage data off.",
+    desc: "Delete my usage data. Before any network call: telemetry off, queue + upload alarm cleared, install ID kept " +
+      "only as pending deletion. Then DELETE /events/{install_id} retried with backoff (chrome.alarms) until it succeeds.",
     payload: {},
-    response: { deleted: "boolean (false if there was nothing to delete)" },
+    response: { stopped: "true", deleted: "boolean", pending: "boolean (true while retrying)" },
   },
 
   // ---------- preferences ----------
@@ -246,11 +248,12 @@ export const TYPES = {
     from: ["panel"],
     desc: "Read preferences.",
     payload: {},
-    response: { mode: "beginner|pro", telemetry: "boolean", save: "boolean", refreshTokenStored: "boolean", firstRunDone: "boolean" },
+    response: { mode: "beginner|pro", telemetry: "boolean", save: "boolean", refreshTokenStored: "boolean", firstRunDone: "boolean",
+                usageDeletionPending: "boolean" },
   },
   "prefs.set": {
     from: ["panel"],
-    desc: "Change preferences. telemetry=false deletes the install ID and the queue at once.",
+    desc: "Change preferences. telemetry=false runs the same stop-then-delete flow as telemetry.deleteMine.",
     payload: { mode: "beginner|pro?", telemetry: "boolean?", firstRunDone: "boolean?" },
     response: "the new prefs",
   },

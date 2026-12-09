@@ -5,11 +5,13 @@
 // Storage map (nothing secret beyond the sign-in tokens; never AWS keys):
 //   session: accessToken, accessExp, email, guide, catalog, tsession   (cleared when the browser closes)
 //   local:   refreshToken (told to the user in Settings), prefs, installId + tq (only if telemetry is on),
+//            pendingDeletion (install IDs awaiting server deletion; never used for uploads),
 //            guide (only if the user chose Save)
 
 import { CONFIG } from "../config.js";
 import { validate, senderKind, routeAllowed, SCHEMA_VERSION } from "../lib/messages.js";
 import { redact } from "../lib/redact.js";
+import { createTelemetry, DELETE_ALARM, UPLOAD_ALARM } from "../lib/telemetry-client.js";
 import "../lib/fill-policy.js"; // sets globalThis.PBFillPolicy (shared with the content script)
 
 const Policy = globalThis.PBFillPolicy;
@@ -33,6 +35,7 @@ chrome.runtime.onInstalled.addListener(async () => {
 S.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" }).catch(() => {});
 
 chrome.runtime.onStartup.addListener(async () => {
+  if (await telemetry.deletionPending()) telemetry.retryDeletion(); // keep retrying across restarts
   // Session storage is gone after a browser restart. Restore the guide only if the user chose Save.
   const { guide } = await L.get("guide");
   if (guide?.save) await S.set({ guide: { ...guide, tabId: null } });
@@ -220,7 +223,8 @@ async function getCatalog() {
 
 async function getPrefs() {
   const [{ prefs }, { refreshToken }] = await Promise.all([L.get("prefs"), L.get("refreshToken")]);
-  return { ...DEFAULT_PREFS, ...(prefs || {}), save: Boolean((await getGuide())?.save), refreshTokenStored: Boolean(refreshToken) };
+  return { ...DEFAULT_PREFS, ...(prefs || {}), save: Boolean((await getGuide())?.save), refreshTokenStored: Boolean(refreshToken),
+    usageDeletionPending: await telemetry.deletionPending() };
 }
 
 async function setPrefs(patch) {
@@ -228,27 +232,20 @@ async function setPrefs(patch) {
   const next = { ...DEFAULT_PREFS, ...(prefs || {}) };
   if (patch.mode) next.mode = patch.mode;
   if (typeof patch.firstRunDone === "boolean") next.firstRunDone = patch.firstRunDone;
-  if (typeof patch.telemetry === "boolean" && patch.telemetry !== next.telemetry) {
-    next.telemetry = patch.telemetry;
-    if (!patch.telemetry) {
-      // Opt-out: forget the install ID and drop anything queued, right now.
-      await L.remove(["installId", "tq"]);
-      await chrome.alarms.clear("pb-telemetry");
-      status("Usage data off. Your anonymous ID and queued events were deleted.");
-    } else {
-      status("Usage data on. Only anonymous, allow-listed events are sent.");
-    }
+  const turningOff = patch.telemetry === false && next.telemetry;
+  if (patch.telemetry === true && !next.telemetry) {
+    next.telemetry = true;
+    status("Usage data on. Only anonymous, allow-listed events are sent.");
   }
   await L.set({ prefs: next });
+  // Opt-out stops everything locally first, then deletes server-side with retries.
+  if (turningOff) await telemetry.stopAndDelete();
   const g = await getGuide();
   if (g && patch.mode) await showStep(g);
   return getPrefs();
 }
 
 // ---------------------------------------------------------------- telemetry (opt-in, anonymous)
-
-const TELEMETRY_FIELDS = ["type", "mode", "region", "service_id", "question_id", "answer_value", "check_name",
-  "check_ok", "seconds", "app_tags", "plan_services", "final_services"];
 
 async function telemetrySession() {
   const { tsession } = await S.get("tsession");
@@ -258,66 +255,12 @@ async function telemetrySession() {
   return id;
 }
 
-async function track(event) {
-  const { prefs } = await L.get("prefs");
-  if (!prefs?.telemetry) return false;
-  const clean = {};
-  for (const k of TELEMETRY_FIELDS) if (event[k] !== undefined) clean[k] = event[k];
-  clean.schema_version = SCHEMA_VERSION;
-  clean.event_id = crypto.randomUUID();
-  clean.session_id = await telemetrySession();
-  let { installId, tq } = await L.get(["installId", "tq"]);
-  if (!installId) {
-    installId = crypto.randomUUID();
-    await L.set({ installId });
-  }
-  tq = (tq || []).concat(clean).slice(-200);
-  await L.set({ tq });
-  // Batched: at most one request a minute.
-  if (!(await chrome.alarms.get("pb-telemetry"))) chrome.alarms.create("pb-telemetry", { periodInMinutes: 1 });
-  return true;
-}
-
-async function flushTelemetry() {
-  const [{ prefs }, { installId, tq }] = await Promise.all([L.get("prefs"), L.get(["installId", "tq"])]);
-  if (!prefs?.telemetry || !installId || !tq?.length) {
-    await chrome.alarms.clear("pb-telemetry");
-    return;
-  }
-  if (CONFIG.API_URL.includes("REPLACE")) return;
-  const batch = tq.slice(0, 50);
-  try {
-    const res = await fetch(CONFIG.API_URL + "/events", { // no auth header: events are anonymous
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ install_id: installId, events: batch }),
-    });
-    if (!res.ok) return;
-  } catch {
-    return; // try again next minute
-  }
-  const now = (await L.get("tq")).tq || [];
-  const sent = new Set(batch.map((e) => e.event_id));
-  await L.set({ tq: now.filter((e) => !sent.has(e.event_id)) });
-  status(`Sent ${batch.length} anonymous usage event${batch.length === 1 ? "" : "s"}.`);
-}
-
-// "Delete my usage data": the server adds the ID to the suppression list (training excludes it
-// at once; a monthly job purges it from storage). Then the ID and queue are forgotten here.
-async function deleteUsageData() {
-  const { installId } = await L.get("installId");
-  if (installId && !CONFIG.API_URL.includes("REPLACE")) {
-    status("Deleting your anonymous usage data…");
-    const res = await fetch(`${CONFIG.API_URL}/events/${encodeURIComponent(installId)}`, { method: "DELETE" }).catch(() => null);
-    if (!res?.ok) throw new UserError("Couldn't reach the server to delete your usage data. Try again.");
-  }
-  await L.remove(["installId", "tq"]);
-  await chrome.alarms.clear("pb-telemetry");
-  const { prefs } = await L.get("prefs");
-  await L.set({ prefs: { ...DEFAULT_PREFS, ...(prefs || {}), telemetry: false } });
-  status(installId ? "Usage data deleted: excluded from training now, removed from storage within a month." : "No usage data to delete.");
-  return { deleted: Boolean(installId) };
-}
+const telemetry = createTelemetry({
+  local: L, alarms: chrome.alarms, fetch: (...args) => fetch(...args), apiUrl: CONFIG.API_URL,
+  schemaVersion: SCHEMA_VERSION, sessionId: telemetrySession, randomUUID: () => crypto.randomUUID(),
+  status, onPending: (pending) => push("usage.deletion", { pending }),
+});
+const track = (event) => telemetry.track(event);
 
 // ---------------------------------------------------------------- guide state machine
 
@@ -671,7 +614,8 @@ async function verifyNow(reason) {
 }
 
 chrome.alarms.onAlarm.addListener((a) => {
-  if (a.name === "pb-telemetry") flushTelemetry();
+  if (a.name === UPLOAD_ALARM) telemetry.flush();
+  if (a.name === DELETE_ALARM) telemetry.retryDeletion();
   if (a.name === "pb-verify" && !poll.timer && !poll.busy) schedulePoll(0);
 });
 
@@ -704,7 +648,7 @@ async function handle(m, sender, kind) {
       const data = await api(m.method, m.path, m.body);
       if (m.path === "/me" && m.method === "DELETE") {
         // Account deleted: also suppress this browser's anonymous usage data, then sign out.
-        const usage = await deleteUsageData().catch(() => ({ deleted: false, failed: true }));
+        const usage = await telemetry.stopAndDelete(); // never throws; retries until deleted
         await signOut();
         return { ...data, usage_data: usage };
       }
@@ -759,7 +703,7 @@ async function handle(m, sender, kind) {
       return {};
     }
     case "telemetry.track": return { queued: await track(m.event) };
-    case "telemetry.deleteMine": return deleteUsageData();
+    case "telemetry.deleteMine": return telemetry.stopAndDelete();
     case "prefs.get": return getPrefs();
     case "prefs.set": return setPrefs(m);
     default: throw new UserError("Unknown message.");
