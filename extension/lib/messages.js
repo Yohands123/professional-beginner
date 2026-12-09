@@ -192,8 +192,8 @@ export const TYPES = {
   },
   "overlay.targetFound": {
     from: ["content", "bg"],
-    desc: "content -> bg: this frame found the target. bg -> all frames: frameId that won (others hide).",
-    payload: { frameId: "number (bg fills it in)" },
+    desc: "content -> bg: this frame found the target. bg -> all frames: the winning token (others hide).",
+    payload: { token: "string, random per frame (a content script can't know its own frameId)" },
     response: {},
   },
   "overlay.openPage": {
@@ -306,6 +306,7 @@ const CHECKS = {
   "guide.explain": (m) => ((m.question === undefined || (typeof m.question === "string" && m.question.length <= 500)) ? "" : "Question too long."),
   "guide.save": (m) => (typeof m.save === "boolean" ? "" : "Bad choice."),
   "page.visibility": (m) => (typeof m.hidden === "boolean" ? "" : "Bad visibility."),
+  "overlay.targetFound": (m) => (typeof m.token === "string" && /^[a-z0-9]{8,40}$/.test(m.token) ? "" : "Bad token."),
   "telemetry.track": (m) => (isObj(m.event) && typeof m.event.type === "string" ? "" : "Bad event."),
   "prefs.set": (m) => ((m.mode === undefined || m.mode === "beginner" || m.mode === "pro") &&
     (m.telemetry === undefined || typeof m.telemetry === "boolean") &&

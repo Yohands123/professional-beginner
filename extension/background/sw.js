@@ -695,7 +695,7 @@ async function handle(m, sender, kind) {
     case "guide.stop": return stopGuide(true);
     case "overlay.targetFound": {
       const g = await getGuide();
-      if (g?.tabId === sender.tab?.id) sendToTab(g.tabId, { type: "overlay.targetFound", frameId: sender.frameId });
+      if (g?.tabId === sender.tab?.id) sendToTab(g.tabId, { type: "overlay.targetFound", token: m.token });
       return {};
     }
     case "overlay.openPage": {
