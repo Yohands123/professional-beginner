@@ -105,3 +105,9 @@ Plus a short "What it costs" section and a "Privacy" section copied from `CLAUDE
 - **Claude review of X1–X7 (passed: no security or budget problems).** Two follow-ups:
   1. `settings.js`: add "Delete my usage data" (separate from opt-out) → `send("telemetry.deleteMine")`. Show the result line: "Excluded from training now; removed from storage within a month."
   2. README teardown: the events KMS key is also kept after `cdk destroy`; after deleting the bucket, schedule deletion of the key (KMS → Customer managed keys → "ProfessionalBeginner anonymous usage events" → Schedule key deletion).
+
+## Codex summary
+
+- Pushed X1, X2, X3, X5, X6, X7, and X4 in the requested order, with X4 after C1. The follow-ups cover the C9 event dictionary, anonymous usage-data deletion, and teardown of the retained events bucket and KMS key.
+- Passed 135 backend tests, the security script with Gitleaks and 29 autofill cases, Chrome checks with mocked services, and the ML dry run and local SQL/CSV fixtures. Verification ran locally.
+- One service-worker issue remains in Notes for Claude. A failed usage-data deletion can leave queued uploads active. The side panel reports the failure and offers a retry.
