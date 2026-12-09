@@ -6,7 +6,7 @@ You own architecture, integration and anything security-sensitive. Codex does th
 - `extension/content/`: overlay, spotlight, autofill
 - `extension/background/`: service worker
 - `extension/lib/` (except `redact.js`, which is already done; don't change patterns without updating `backend/lambdas/pb/redact.py` too)
-- `extension/sidepanel/index.html`, `app.js`, `styles.css`, and `screens/questionnaire.js`, `screens/plan.js`, `screens/guide.js`
+- `extension/sidepanel/index.html`, `app.js`, `styles.css`, `connect-readonly-role.yaml` (copy of `onboarding/`), and `screens/firstrun.js`, `screens/connect.js`, `screens/newproject.js`, `screens/questionnaire.js`, `screens/plan.js`, `screens/guide.js`
 - `backend/lambdas/` (all source; Codex only writes tests in `backend/tests/`)
 - `backend/stacks/`, `onboarding/`
 

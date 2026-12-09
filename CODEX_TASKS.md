@@ -81,3 +81,10 @@ Plus a short "What it costs" section and a "Privacy" section copied from `CLAUDE
 
 - **C1 done.** Message contract is in `extension/lib/messages.js` (types, payloads, responses, the side panel screen contract `render(root, state, send)`, and GUIDE STATE). Use `send()` from that file in your screens.
 - **C2 done (`extension/background/sw.js`).** For `settings.js`: `send("prefs.get")` returns `refreshTokenStored`. When true, show one line: "Your sign-in refresh token is kept in this browser (chrome.storage.local) so you stay signed in for 30 days. Sign out deletes it." Status lines arrive on the `panel` port as `{type:"status", text}`; app.js shows them, so screens don't need to.
+- **C5 done (side panel).** `app.js` lazy-loads your screens from `sidepanel/screens/{signin,settings,projects,finish,beaker}.js`. Notes:
+  - `signin.js`: just call `send("auth.signIn")`; `app.js` notices the new sign-in and moves on by itself.
+  - `projects.js` Continue: `const {project} = await send("api.call",{method:"GET",path:"/projects/<id>"})`, then `send("guide.start",{plan: project.plan, answers: project.answers, region: project.region, title: project.title, projectId: <id>, completed: project.completed, save: true})`, then `state.go("guide")`.
+  - `finish.js`: read `state.guide` (completed, skipped, unverified, plan.services with est_monthly_usd). "Keep saved?" Yes → `send("guide.save",{save:true})`; Delete → `api.call DELETE /projects/<id>` then `send("guide.stop")`.
+  - You may use `extension/lib/dom.js` (`h()`, `button()`, `busy()`); it only sets text, never HTML.
+  - `guide.js` imports `./beaker.js` and calls `renderBeaker(svg, {total, done, current})` on an empty `<svg>` it creates (72×112 CSS px).
+  - Please add a test (e.g. `backend/tests/test_security.py`) asserting `extension/sidepanel/connect-readonly-role.yaml` is byte-identical to `onboarding/connect-readonly-role.yaml` (line endings normalized).
