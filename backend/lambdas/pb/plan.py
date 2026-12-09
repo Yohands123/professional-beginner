@@ -1,0 +1,127 @@
+"""The plan contract between the model and everything else.
+
+The model must return a plan through the `submit_plan` tool. We validate and
+normalise it here, so the UI only ever renders well-formed, size-limited data.
+"""
+from .catalog import CATALOG, MAX_CUSTOM_STEPS
+
+PILLARS = {"security", "reliability", "performance", "cost", "operational", "sustainability"}
+STATUSES = {"needed", "recommended"}
+
+PLAN_SCHEMA = {
+    "type": "object",
+    "required": ["app_summary", "confidence", "services", "questions", "left_out"],
+    "properties": {
+        "app_summary": {"type": "string", "description": "One sentence: what the app is."},
+        "confidence": {"type": "number", "description": "0-1: how sure you are about the plan."},
+        "questions": {
+            "type": "array",
+            "description": "Only questions whose answer would change the plan. Max 6.",
+            "items": {
+                "type": "object",
+                "required": ["id", "text", "options", "recommended", "changes"],
+                "properties": {
+                    "id": {"type": "string"},
+                    "text": {"type": "string"},
+                    "why": {"type": "string"},
+                    "options": {"type": "array", "items": {
+                        "type": "object", "required": ["value", "label"],
+                        "properties": {"value": {"type": "string"}, "label": {"type": "string"}}}},
+                    "recommended": {"type": "string"},
+                    "recommended_reason": {"type": "string"},
+                    "changes": {"type": "array", "items": {"type": "string"}},
+                },
+            },
+        },
+        "services": {
+            "type": "array",
+            "description": "In setup order (foundation first). Use catalog ids where possible.",
+            "items": {
+                "type": "object",
+                "required": ["id", "title", "status", "why", "pillar", "est_monthly_usd"],
+                "properties": {
+                    "id": {"type": "string", "description": "Catalog id (vpc, security_group, ec2, rds, cloudwatch_alarm, s3_bucket, budget) or custom-<name>."},
+                    "title": {"type": "string"},
+                    "status": {"type": "string", "enum": sorted(STATUSES)},
+                    "why": {"type": "string", "description": "One sentence, tied to evidence from the repo or answers."},
+                    "pillar": {"type": "string", "enum": sorted(PILLARS)},
+                    "est_monthly_usd": {"type": "number"},
+                    "params": {"type": "object", "description": "Catalog params, e.g. {\"name\": \"web-sg\", \"instance_type\": \"t3.micro\"}."},
+                    "custom_steps": {"type": "array", "items": {"type": "string"},
+                                     "description": "Only for custom-* services: up to 5 short console steps."},
+                },
+            },
+        },
+        "left_out": {"type": "array", "items": {
+            "type": "object", "required": ["title", "why"],
+            "properties": {"title": {"type": "string"}, "why": {"type": "string"}}}},
+        "est_minutes": {"type": "integer"},
+    },
+}
+
+
+class PlanError(ValueError):
+    pass
+
+
+def _s(v, n):
+    if not isinstance(v, str):
+        raise PlanError("expected text")
+    return v.strip()[:n]
+
+
+def normalize_plan(raw: dict) -> dict:
+    if not isinstance(raw, dict):
+        raise PlanError("plan must be an object")
+    services = []
+    for i, s in enumerate((raw.get("services") or [])[:12]):
+        sid = _s(s.get("id", ""), 40)
+        if sid not in CATALOG and not sid.startswith("custom-"):
+            sid = "custom-" + "".join(c for c in sid.lower() if c.isalnum() or c == "-")[:30]
+        svc = {
+            "id": sid,
+            "title": _s(s.get("title", sid), 60),
+            "status": s.get("status") if s.get("status") in STATUSES else "recommended",
+            "why": _s(s.get("why", ""), 240),
+            "pillar": s.get("pillar") if s.get("pillar") in PILLARS else "operational",
+            "est_monthly_usd": round(max(0.0, min(float(s.get("est_monthly_usd") or 0), 100000.0)), 2),
+            "params": {k: v for k, v in (s.get("params") or {}).items()
+                       if isinstance(k, str) and isinstance(v, (str, int, float)) and len(str(v)) <= 80},
+            "order": i + 1,
+            "guided": sid in CATALOG,
+        }
+        if not svc["guided"]:
+            svc["custom_steps"] = [_s(x, 200) for x in (s.get("custom_steps") or [])[:MAX_CUSTOM_STEPS]]
+        services.append(svc)
+    if not services:
+        raise PlanError("plan has no services")
+
+    questions = []
+    for q in (raw.get("questions") or [])[:6]:
+        opts = [{"value": _s(o.get("value", ""), 40), "label": _s(o.get("label", ""), 60)}
+                for o in (q.get("options") or [])[:5] if isinstance(o, dict)]
+        values = {o["value"] for o in opts}
+        if "not_sure" not in values:
+            opts.append({"value": "not_sure", "label": "Not sure, pick for me"})
+        rec = q.get("recommended")
+        questions.append({
+            "id": _s(q.get("id", f"q{len(questions)+1}"), 40),
+            "text": _s(q.get("text", ""), 140),
+            "why": _s(q.get("why", ""), 200),
+            "options": opts,
+            "recommended": rec if rec in values else (opts[0]["value"] if opts else "not_sure"),
+            "recommended_reason": _s(q.get("recommended_reason", ""), 120),
+            "changes": [_s(c, 40) for c in (q.get("changes") or [])[:6]],
+        })
+
+    total = round(sum(s["est_monthly_usd"] for s in services), 2)
+    return {
+        "app_summary": _s(raw.get("app_summary", ""), 200),
+        "confidence": max(0.0, min(float(raw.get("confidence") or 0), 1.0)),
+        "questions": questions,
+        "services": services,
+        "left_out": [{"title": _s(x.get("title", ""), 60), "why": _s(x.get("why", ""), 160)}
+                     for x in (raw.get("left_out") or [])[:6] if isinstance(x, dict)],
+        "est_monthly_usd": total,
+        "est_minutes": int(raw.get("est_minutes") or 5 * len(services)),
+    }

@@ -1,0 +1,73 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  ProfessionalBeginner read-only connection. Lets ProfessionalBeginner LOOK at the
+  settings of resources you create while it guides you. It cannot create, change or
+  delete anything, cannot read your data or secret values, and stops working the
+  moment you delete this stack.
+
+Parameters:
+  TrustedAccountId:
+    Type: String
+    AllowedPattern: "^\\d{12}$"
+    Description: ProfessionalBeginner's AWS account ID (shown in the extension).
+  ExternalId:
+    Type: String
+    MinLength: 16
+    NoEcho: true
+    Description: Your personal external ID (shown in the extension). Protects you from other parties using this role.
+
+Resources:
+  ReadOnlyRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: ProfessionalBeginnerReadOnly
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub "arn:aws:iam::${TrustedAccountId}:root"
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: look-at-settings-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: DescribeSetupResources
+                Effect: Allow
+                Action:
+                  - ec2:DescribeVpcs
+                  - ec2:DescribeSubnets
+                  - ec2:DescribeNatGateways
+                  - ec2:DescribeSecurityGroups
+                  - ec2:DescribeInstances
+                  - rds:DescribeDBInstances
+                  - cloudwatch:DescribeAlarms
+                  - s3:ListAllMyBuckets
+                  - s3:GetBucketPublicAccessBlock
+                  - budgets:ViewBudget
+                  - cloudtrail:LookupEvents
+                Resource: "*"
+              - Sid: NeverReadDataOrSecrets
+                Effect: Deny
+                Action:
+                  - secretsmanager:GetSecretValue
+                  - ssm:GetParameter*
+                  - s3:GetObject*
+                  - kms:Decrypt
+                  - rds-data:*
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                  - logs:GetLogEvents
+                  - logs:FilterLogEvents
+                Resource: "*"
+
+Outputs:
+  RoleArn:
+    Description: Paste this into ProfessionalBeginner to finish connecting.
+    Value: !GetAtt ReadOnlyRole.Arn

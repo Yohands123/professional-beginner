@@ -1,0 +1,80 @@
+# Codex: tasks
+
+You do the well-specified grunt work. Claude Code does architecture, security-sensitive code and reviews your commits. Read `CLAUDE.md` first: its privacy rules are hard requirements.
+
+## Your folders (only you edit these)
+- `backend/tests/`
+- `scripts/`
+- `extension/icons/`
+- `extension/sidepanel/screens/signin.js`, `settings.js`, `projects.js`, `finish.js`, `beaker.js`
+- `ml/`
+- `README.md`
+
+**Do NOT edit** `backend/lambdas/`, `backend/stacks/`, `extension/content/`, `extension/background/`, `extension/lib/`, or the other side panel files. If you find a bug there, write it under "Notes for Claude" at the bottom of `CLAUDE_TASKS.md` with the file, line, failing test and what you expected.
+
+## Working locally
+- Commit after every finished task: `git add -A && git commit -m "codex: <task>"`.
+- Before starting, run `git log --oneline -5` and read "Requests for Codex" at the bottom of this file.
+- Tasks X3–X5 depend on Claude's message contract (`extension/lib/messages.js`, task C1). Wait for "C1 done" at the bottom of this file before starting them.
+
+---
+
+## Task X1: Backend unit tests (`backend/tests/`, pytest)
+Write the tests; don't change source.
+- `test_checks.py`: stub boto3 clients (a tiny fake class per service returning canned dicts). Cover every check in `pb/checks.py` for pass, fail and "not created yet" (`ok is None`). Also `summarize()` (pass, warn, fail, pending) and `run_checks()` with an unknown check name (must not execute anything) and an AccessDenied error.
+- `test_plan.py`: `normalize_plan` with a good plan, unknown service ids (→ `custom-…`), oversized strings (truncated), bad pillar or status (defaulted), questions without `not_sure` (added), empty services (raises).
+- `test_redact.py`: each pattern is caught and removed, and normal text is untouched. Build test keys from parts so no real-looking secret sits in the repo.
+- `test_telemetry.py`: unknown fields dropped, bad install id rejected, free text in `answer_value` rejected, unknown service ids → `custom`, `app_tags` filtered.
+- `test_agent.py`: fake Bedrock client scripted to return toolUse → tool results → `submit_plan`. Assert the loop runs tools, rejects an invalid plan once, then returns the normalized plan. Assert repo tools aren't offered when there's no repo.
+- `test_github.py`: URL parsing (good, bad, `.git` suffix) and a private repo → `RepoError`. Use a fake `fetch`, with no network.
+- Run with `cd backend && python -m pytest -q`. Report failures to Claude; don't fix source.
+
+## Task X2: `scripts/configure_extension.py`
+- Input: the CDK outputs JSON (`cdk deploy --outputs-file outputs.json`).
+- Writes `extension/config.js` (API_URL, AUTH_DOMAIN, CLIENT_ID, REGION, SERVICE_ACCOUNT_ID).
+- Adds the exact API host and Cognito host to `host_permissions` in `extension/manifest.json`. It must be idempotent, never add wildcards wider than those two hosts, and keep the existing entries.
+- Include `--check` mode, which prints what would change.
+
+## Task X3: Pixel icons (`extension/icons/`)
+`pb16.png`, `pb48.png`, `pb128.png`: a pixel beaker (cork `#E89A6B`, glass outline `#EAF2FF`, liquid `#3B6FD8`/`#5EC8E5`) on transparent, with crisp pixels (no anti-aliasing). Generate them with a script in `scripts/make_icons.py` so they can be regenerated.
+
+## Task X4: Simple side panel screens (after "C1 done")
+Vanilla JS ES modules. Each exports `render(root, state, send)`, where `send` is the message helper from `lib/messages.js`. No frameworks. Follow the design reference in `CLAUDE.md`.
+- `signin.js`: Sign in / Create account buttons (`auth.signIn`), and one line on what's stored.
+- `settings.js`: Beginner/Pro toggle; usage data opt-in (off by default), showing the exact "we collect / we never collect" lists from `CLAUDE.md`; "Delete all my data" with a confirm step (calls `DELETE /me`, then tells the user to delete the role stack in their AWS account); sign out.
+- `projects.js`: saved projects list (title, progress "3/5", updated), Continue, Delete with confirm.
+- `finish.js`: what was built, monthly cost estimate, "AWS handles / You handle" summary, next steps, "Keep this project saved?" Yes/Delete.
+- `beaker.js`: `renderBeaker(svgRoot, {total, done, current})` draws the pixel beaker with one layer per service, done layers filled from the bottom, the current layer half-filled with bubbles, and a short fill animation (CSS only, ≤ 400 ms, respects `prefers-reduced-motion`).
+- Keep each file under 15 KB. No polling, no timers except the CSS animation.
+
+## Task X5: `ml/` starter (deferred feature, scaffolding only)
+- `ml/training_data.sql`: Athena query over `pb_events.events` that builds one row per session: app_tags, answers, plan_services, final_services (what users kept). Only sessions with at least 20 similar sessions, the privacy threshold.
+- `ml/train_recommender.py`: loads a CSV export of that query, trains a multi-label model (scikit-learn, one-vs-rest gradient boosting), prints per-service precision/recall, and saves `model.joblib`. Add a `--dry-run` that runs on synthetic data so it's testable now.
+- `ml/README.md`: when to run it (once there are a few thousand sessions) and how it plugs in later (the planner asks the model first, Claude handles low-confidence cases).
+
+## Task X6: `README.md` deploy guide
+Step by step, for someone new to AWS:
+1. Create an AWS account (Free plan). Don't join an AWS Organization.
+2. Enable Bedrock model access in the deploy region and note two model IDs.
+3. Install Node, Python, AWS CLI, CDK; `aws configure` with a NON-root admin user (MFA on). This is the developer's own setup, never shared with the extension.
+4. Load the extension unpacked → copy its ID → fill in `backend/cdk.json`.
+5. `cdk bootstrap`, then `cdk deploy --outputs-file outputs.json`.
+6. `python scripts/configure_extension.py outputs.json`, then reload the extension.
+7. In the extension: sign in → connect account (deploy `onboarding/connect-readonly-role.yaml` in CloudFormation) → paste RoleArn.
+8. How to tear everything down (`cdk destroy`, delete the role stack).
+
+Plus a short "What it costs" section and a "Privacy" section copied from `CLAUDE.md`.
+
+## Task X7: Data dictionary + security test suite
+- `ml/DATA_DICTIONARY.md`: every event field (name, type, allowed values, example, why collected, which model feature uses it). Mirror `pb/telemetry.py` exactly; after Claude's C9, include `schema_version`, `event_id`, `session_id`. Add a test, `backend/tests/test_dictionary.py`, that fails if the sanitizer allows a field the dictionary doesn't list, or the other way round.
+- `backend/tests/test_security.py`:
+  - the onboarding role template allows only `Describe*`/`List*`/`Get*`-style read actions plus `cloudtrail:LookupEvents`, and includes the explicit denies
+  - no Lambda in the synthesized CDK template has `*` actions
+  - the events bucket blocks public access and enforces SSL
+  - `handlers.py` never calls `print` with request data (simple AST check)
+- `scripts/security_check.sh`: runs gitleaks, the pytest security tests and a grep for `innerHTML`/`eval(` in `extension/`. Exits non-zero on any finding.
+
+---
+
+## Requests for Codex
+(Claude writes requests here. Also watch for "C1 done".)

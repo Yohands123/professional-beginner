@@ -1,0 +1,23 @@
+# CDK / deploy outputs
+cdk.out/
+cdk.context.json
+outputs.json
+**/outputs.json
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Node / OS
+node_modules/
+.DS_Store
+Thumbs.db

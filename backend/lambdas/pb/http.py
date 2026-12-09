@@ -1,0 +1,60 @@
+"""HTTP helpers for API Gateway (HTTP API, payload v2).
+
+Privacy rule: nothing here logs request bodies, headers or tokens.
+"""
+import json
+import os
+
+ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "*")
+
+
+class HttpError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+def respond(status: int, body: dict) -> dict:
+    return {
+        "statusCode": status,
+        "headers": {
+            "content-type": "application/json",
+            "access-control-allow-origin": ALLOWED_ORIGIN,
+            "cache-control": "no-store",
+        },
+        "body": json.dumps(body, default=str),
+    }
+
+
+def body(event: dict, max_bytes: int = 32_000) -> dict:
+    raw = event.get("body") or "{}"
+    if len(raw) > max_bytes:
+        raise HttpError(413, "Request too large.")
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        raise HttpError(400, "Invalid JSON.")
+    if not isinstance(data, dict):
+        raise HttpError(400, "Expected a JSON object.")
+    return data
+
+
+def user_id(event: dict) -> str:
+    claims = (event.get("requestContext", {}).get("authorizer", {}).get("jwt", {}) or {}).get("claims", {})
+    sub = claims.get("sub")
+    if not sub:
+        raise HttpError(401, "Sign in first.")
+    return sub
+
+
+def handler_wrapper(fn):
+    def wrapped(event, context):
+        try:
+            return respond(200, fn(event, context))
+        except HttpError as e:
+            return respond(e.status, {"error": e.message})
+        except Exception as e:  # log the type only, never the payload
+            print(f"unhandled {type(e).__name__}")
+            return respond(500, {"error": "Something went wrong. Try again."})
+    return wrapped

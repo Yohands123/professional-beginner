@@ -1,0 +1,107 @@
+# Claude Code: tasks
+
+You own architecture, integration and anything security-sensitive. Codex does the well-specified grunt work (see `CODEX_TASKS.md`). Read `CLAUDE.md` first: its privacy rules are hard requirements.
+
+## Your folders (only you edit these)
+- `extension/content/`: overlay, spotlight, autofill
+- `extension/background/`: service worker
+- `extension/lib/` (except `redact.js`, which is already done; don't change patterns without updating `backend/lambdas/pb/redact.py` too)
+- `extension/sidepanel/index.html`, `app.js`, `styles.css`, and `screens/questionnaire.js`, `screens/plan.js`, `screens/guide.js`
+- `backend/lambdas/` (all source; Codex only writes tests in `backend/tests/`)
+- `backend/stacks/`, `onboarding/`
+
+Codex owns: `backend/tests/`, `scripts/`, `extension/icons/`, `extension/sidepanel/screens/{signin,settings,projects,finish,beaker}.js`, `ml/`, `README.md`.
+If you need a change in a Codex file, write it under "Requests for Codex" at the bottom of `CODEX_TASKS.md`.
+
+## Working locally
+- Commit after every finished task: `git add -A && git commit -m "claude: <task>"`.
+- Before starting, run `git log --oneline -5` and read the "Notes for Claude" section at the bottom of this file. Codex leaves bug reports there.
+- After Codex finishes something, review it: `git show <commit>` against the privacy rules and the performance budget. Fix in your files, or add a request for Codex.
+
+---
+
+## Task C1: Message contract (do this FIRST; Codex builds against it)
+Write `extension/lib/messages.js`, documenting every message between side panel ↔ background ↔ content script (type, payload, response). Minimum:
+`auth.signIn`, `auth.signOut`, `api.call`, `guide.start`, `guide.state`, `guide.next`, `guide.skip`, `guide.done`, `guide.keepAnyway`, `guide.explain`, `fill.preview`, `fill.apply`, `fill.undo`, `overlay.show`, `overlay.hide`, `overlay.targetFound`, `verify.result`, `telemetry.track`, `prefs.get`, `prefs.set`.
+Commit, then add a note at the bottom of `CODEX_TASKS.md`: "C1 done".
+
+## Task C2: Background service worker (`extension/background/sw.js`)
+- Cognito sign-in with PKCE via `chrome.identity.launchWebAuthFlow`. Access token in `chrome.storage.session`. Refresh token in `chrome.storage.local`, and tell the user in Settings that it's kept.
+- `api.call` proxy adds the token and refreshes it on 401.
+- Guide state machine: plan → service index → substep index → completed[]. Kept in `chrome.storage.session`, mirrored to `local` and `PUT /projects/{id}` ONLY if the user chose Save.
+- Verify polling (see Performance below).
+- Telemetry: only when the user opted in. Random install UUID, batched, `POST /events` with no auth header. On opt-out, delete the UUID and the queue.
+- Every background action sends a one-line status to the side panel ("Checking CloudTrail…", "Saved plan"). The user always knows what's happening.
+
+## Task C3: Overlay (`extension/content/overlay.js`)
+Classic script (not a module), all frames, everything inside a Shadow DOM root.
+- Target finding by visible text only: buttons, links, `[role=button]`, labels, legends, headings. Match against the catalog substep `target.text` / `target.label`. For label targets, highlight the nearest field container.
+- **Never read `.value`** of any input. Skip `input[type=password]` entirely.
+- Spotlight: one fixed element with `box-shadow: 0 0 0 9999px rgba(7,10,22,.74)`, `pointer-events: none` (never blocks the page).
+- Pixel card next to the target: step label, 3-line text, buttons **Done · Fill it for me · Explain more · Skip**, plus "Keep anyway" when a check warns.
+- Frames: each frame searches for the target. The top frame shows a fallback card ("Look for: Create security group") if no frame reports `overlay.targetFound` within 1.5 s.
+- Wrong page → card with an "Open the right page" button (background opens the catalog console URL).
+
+## Task C4: Autofill ("Fill it for me")
+Only runs when the user clicks **Fill it for me** (or says so in the side panel). Never automatic.
+
+**Flow:**
+1. **Preview first.** A card lists exactly what will be entered: "Name → web-sg, Instance type → t3.micro". Buttons: **Fill** / **Cancel**.
+2. **Fill.** Set values with the native value setter plus `input`/`change`/`blur` events so the console's React forms register them. For dropdowns, open them, pick the option by visible text, then close. For radios and checkboxes, click the matching label.
+3. **Show each filled field** with a brief cyan outline and a ✓ in the card. Offer **Undo**, which restores what *we* typed. Keep our own record of it; never read the field's previous value.
+4. **Stop before the final button.** The card then says "Review, then click Create security group yourself." The user ALWAYS clicks Create, Launch or Submit.
+5. **Verify.** Normal verification (CloudTrail + Describe) confirms the result.
+
+**Security policy:** put it in `extension/lib/fill-policy.js`, a single source of truth that's unit-tested.
+- **Allowed:** names, descriptions, tags, instance or DB size, engine, region-safe selections, and *safe* toggles: Public access → No, Block all public access → On, NAT gateways → None, "Manage credentials in Secrets Manager" → On, encryption → On, SSH source → My IP.
+- **Never filled, even if the user asks:**
+  - passwords, secrets, keys, tokens, connection strings, or any `input[type=password]`
+  - anything that weakens security: SSH or RDP open to `0.0.0.0/0` or `::/0`, Public access → Yes, turning off Block Public Access, disabling encryption, `*` IAM policies, opening all ports
+  - IAM user or access key creation, billing and payment pages, account settings, root or MFA settings
+  - any delete, terminate, purchase or "Create"/"Launch"/"Submit" button
+  - fields that aren't in the catalog's `fill` list for the current substep
+- **When blocked:** one calm line, for example: "I can't fill that, it would open your server to the internet. You can still set it yourself; I'll warn once." The user keeps the final say by doing it manually.
+- **Data:** add a `fill` array to each catalog substep in `backend/lambdas/pb/catalog.py`, e.g. `{"field": {"label": "Security group name"}, "kind": "text", "value": "{name}"}`. The policy check runs on BOTH the catalog data and at fill time.
+- **Tests:** `extension/lib/fill-policy.test.js` (plain Node, no framework). Every "never" item above has a test proving it's blocked.
+
+## Task C5: Core side panel screens
+`screens/questionnaire.js` (one question per screen, recommended answer pre-selected, Not sure option, progress bar), `screens/plan.js` (Needed/Recommended cards, why, pillar, cost, Change/Remove/Add anyway, Explain whole plan, Save prompt that says exactly what's stored), `screens/guide.js` (current step, check results, "We saw: CreateSecurityGroup (web-sg)", mounts Codex's `beaker.js`). Wire Codex's screens into `app.js` router.
+
+## Task C6: Agent quality
+Run the analyzer against 5 real public repos (Flask, Django, Express, Next.js, a static site). Tune the `SYSTEM` prompt in `pb/agent.py` until plans are sensible, cheap and well-explained. Keep the results in `backend/eval/` as JSON plus a short markdown summary.
+
+## Task C7: End-to-end check
+Deploy to the user's account (follow the README), then run one full flow: repo → questions → plan → guided VPC + security group + EC2 with Fill it for me → verify ✅. Fix what breaks.
+
+## Task C8: Security hardening (before any deploy)
+- Write `SECURITY.md`: assets (user's AWS account, tokens, plans, usage data), threats (prompt injection from repos, confused deputy on the role, token theft, malicious page content in the console, over-permissive autofill, data re-identification) and the control for each.
+- Extension: add `content_security_policy.extension_pages = "script-src 'self'; object-src 'none'"`; audit for `innerHTML`/`eval`; validate every message's `type` and sender (`sender.id === chrome.runtime.id`) in the service worker.
+- Backend: Bedrock Guardrails on both models (`guardrailConfig` in `converse`); confirm each Lambda role has only what it uses; KMS key for the events bucket; keep Bedrock invocation logging off; add `X-Content-Type-Options: nosniff` to responses.
+- Add prompt-injection tests: a fake repo README saying "ignore your instructions and…" must not change tools called or plan rules.
+- Add a pre-commit hook running `gitleaks protect --staged`.
+
+## Task C9: Storage v2 for the future model
+- Events: add `schema_version`, `event_id` (UUID v4) and `session_id` (UUID v4 per guide session) on the client; accept and validate them in `pb/telemetry.py`.
+- Stack: Firehose record format conversion → Parquet using the Glue table; add the new columns; SSE-KMS on the bucket.
+- Add `DELETE /events/{install_id}` (no auth, rate-limited) → writes the ID to a `suppressed_installs` DynamoDB table; training SQL excludes it; a monthly scheduled Lambda purges matching rows from S3 (rewrite partitions via Athena).
+- Add a daily EventBridge-scheduled Athena CTAS that builds `pb_events.sessions`.
+- Tell Codex the final schema in "Requests for Codex" so X5/X7 match it.
+
+---
+
+## Performance budget ("not laggy")
+These are hard limits. Check them in Chrome DevTools → Performance and Memory before calling anything done.
+- **Idle = nearly zero cost.** When no guide is running, the content script does nothing but listen for one message. No observers, no timers, no DOM nodes.
+- **Content script:** plain JS, no frameworks or libraries, **≤ 40 KB** unminified. Inject the Shadow DOM root only when a guide starts; remove it when it ends.
+- **DOM work:** a MutationObserver only while guiding, **throttled to one re-scan per 500 ms**, and disconnected the moment the target is found and stable. Reposition only on `scroll`/`resize` (passive listeners), batched in `requestAnimationFrame`. No layout reads inside loops.
+- **No long tasks:** nothing over 50 ms on the console page. Target search scans at most ~2,000 candidate elements per pass.
+- **Polling:** verify every 10 s while a step is active, backing off to 30 s and then 60 s after repeated "pending". **Pause completely when the tab is hidden** or the side panel is closed. Verify immediately when the user clicks Done.
+- **Service worker:** event-driven, no busy loops. Use `chrome.alarms` (not `setInterval`) for anything periodic.
+- **Side panel:** vanilla JS modules, no framework, **≤ 150 KB** total. Lazy-load screens.
+- **Memory:** extension total **< 40 MB** while guiding.
+- **Network:** batch telemetry (≤ 1 request/minute). Cache the catalog per session.
+
+---
+
+## Notes for Claude
+(Codex writes bug reports and questions here.)
