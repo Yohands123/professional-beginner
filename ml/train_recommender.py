@@ -23,7 +23,18 @@ APP_TAGS = frozenset("""
     postgres mysql mongodb redis dynamodb file_uploads auth payments ai ml_model websockets
     background_jobs static_site api_only docker serverless
 """.split())
-ANSWERS = frozenset({"not_sure"})
+QUESTIONS = frozenset("""
+    traffic expected_users traffic_pattern needs_database database_engine file_uploads
+    user_logins background_jobs realtime budget uptime compute_choice deploy_method
+    custom_domain email_sending data_sensitivity backups environment region_preference
+""".split())
+ANSWER_VALUES = frozenset("""
+    yes no not_sure none low medium high under_100 100_1k 1k_10k over_10k steady spiky
+    postgres mysql mariadb dynamodb mongodb redis ec2 lambda ecs lightsail static container
+    single_az multi_az under_10 10_50 50_200 over_200 best_effort business_hours always_on
+    dev prod both manual git_push docker public internal sensitive
+""".split())
+ANSWERS = frozenset(f"{question}={answer}" for question in QUESTIONS for answer in ANSWER_VALUES)
 SERVICES = frozenset({
     "vpc", "security_group", "ec2", "rds", "cloudwatch_alarm", "s3_bucket", "budget", "custom",
 })
@@ -75,7 +86,7 @@ def synthetic_sessions() -> list[Session]:
         (["docker", "background_jobs"], ["custom", "cloudwatch_alarm", "budget"]),
     )
     return [
-        make_session(tags, ["not_sure"] if i % 2 else [], services)
+        make_session(tags, ["traffic=not_sure"] if i % 2 else [], services)
         for tags, services in examples
         for i in range(60)
     ]

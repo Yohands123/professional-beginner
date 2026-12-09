@@ -17,6 +17,7 @@ def test_parse_public_repo_url(url):
 @pytest.mark.parametrize("url", [
     "", "http://github.com/example/web-app", "https://example.com/example/web-app",
     "https://github.com/example/web-app/tree/main", "https://github.com/example/web-app?tab=readme",
+    "https://github.com/example/.git",
 ])
 def test_reject_invalid_repo_urls(url):
     with pytest.raises(RepoError, match="Use a public repo link"):

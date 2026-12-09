@@ -17,8 +17,10 @@ READ_ONLY_ACTIONS = {
 }
 DATA_DENIES = {
     "secretsmanager:GetSecretValue", "ssm:GetParameter*", "s3:GetObject*", "kms:Decrypt",
-    "rds-data:*", "dynamodb:GetItem", "dynamodb:Query", "dynamodb:Scan", "logs:GetLogEvents",
-    "logs:FilterLogEvents",
+    "rds-data:*", "dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:Scan",
+    "dynamodb:PartiQLSelect", "logs:GetLogEvents", "logs:FilterLogEvents", "logs:StartQuery",
+    "logs:GetQueryResults", "ec2:GetPasswordData", "ec2:GetConsoleOutput", "ec2:GetConsoleScreenshot",
+    "rds:DownloadDBLogFilePortion", "lambda:GetFunction", "athena:GetQueryResults", "sts:AssumeRole",
 }
 LAMBDA_LOG_POLICY = "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 
@@ -41,6 +43,12 @@ def items(value):
 def statements(properties):
     document = properties.get("PolicyDocument", {})
     return items(document.get("Statement", []))
+
+
+def test_bundled_connection_template_matches_onboarding_template():
+    source = ROOT / "onboarding" / "connect-readonly-role.yaml"
+    bundled = ROOT / "extension" / "sidepanel" / "connect-readonly-role.yaml"
+    assert bundled.read_bytes().replace(b"\r\n", b"\n") == source.read_bytes().replace(b"\r\n", b"\n")
 
 
 def test_onboarding_role_is_read_only_with_explicit_denies():
@@ -67,6 +75,9 @@ def test_onboarding_role_is_read_only_with_explicit_denies():
     assert trust["Action"] == "sts:AssumeRole"
     assert trust["Principal"] == {"AWS": {"Fn::Sub": "arn:aws:iam::${TrustedAccountId}:root"}}
     assert trust["Condition"]["StringEquals"]["sts:ExternalId"] == {"Ref": "ExternalId"}
+    assert trust["Condition"]["ArnEquals"]["aws:PrincipalArn"] == {
+        "Fn::Sub": "arn:aws:iam::${TrustedAccountId}:role/ProfessionalBeginnerConnector",
+    }
 
 
 @pytest.fixture(scope="module")
@@ -142,6 +153,9 @@ def test_events_bucket_blocks_public_access_and_requires_ssl(synthesized):
     bucket_id = bucket["Ref"]
     assert resources[bucket_id]["Type"] == "AWS::S3::Bucket"
     properties = resources[bucket_id]["Properties"]
+    encryption = properties["BucketEncryption"]["ServerSideEncryptionConfiguration"]
+    assert any(rule["ServerSideEncryptionByDefault"].get("SSEAlgorithm") == "aws:kms"
+               and rule["ServerSideEncryptionByDefault"].get("KMSMasterKeyID") for rule in encryption)
     flags = properties["PublicAccessBlockConfiguration"]
     assert all(flags.get(flag) is True for flag in (
         "BlockPublicAcls", "BlockPublicPolicy", "IgnorePublicAcls", "RestrictPublicBuckets",

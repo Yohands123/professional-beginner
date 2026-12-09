@@ -56,7 +56,7 @@ cdk deploy --profile pb-dev --app '..\.venv\Scripts\python.exe app.py' --outputs
 cd ..
 ```
 
-On macOS or Linux, use `.venv/bin/python` in place of `.venv\Scripts\python.exe`. Keep your local deployment settings out of Git. [CDK bootstrap](https://docs.aws.amazon.com/cdk/v2/guide/ref-cli-cmd-bootstrap.html) · [CDK deploy](https://docs.aws.amazon.com/cdk/v2/guide/ref-cli-cmd-deploy.html)
+On macOS or Linux, use `--app '../.venv/bin/python app.py'` from `backend`. Keep your local deployment settings out of Git. [CDK bootstrap](https://docs.aws.amazon.com/cdk/v2/guide/ref-cli-cmd-bootstrap.html) · [CDK deploy](https://docs.aws.amazon.com/cdk/v2/guide/ref-cli-cmd-deploy.html)
 
 ## 6. Configure and reload the extension
 
@@ -76,7 +76,7 @@ python scripts/configure_extension.py outputs.json
 ## 8. Tear everything down
 
 1. Delete the read-only role stack in the connected account's CloudFormation console. This revokes the extension's ability to assume the role.
-2. In the backend account, confirm the account and region before running the commands below. Destroying the backend deletes the project's backend resources and stored data.
+2. In the backend account, confirm the account and region before running the commands below. Destroying the backend deletes the project's saved plans and profile data.
 
    ```powershell
    cd backend
@@ -84,12 +84,13 @@ python scripts/configure_extension.py outputs.json
    cd ..
    ```
 
-3. Review any remaining bootstrap resources or retained resources in CloudFormation. Remove the `CDKToolkit` stack and its retained assets only if no other CDK apps use them. Review services created separately during a guide for continued charges.
-4. Remove ProfessionalBeginner from `chrome://extensions` and sign out of your developer AWS CLI profile with `aws logout --profile pb-dev`.
+3. CDK retains the usage events bucket. Find its name under `EventsBucket` in `outputs.json`. After confirming the name and account, use **Empty** and then **Delete** in the S3 console to permanently remove the bucket and its stored events. [Deleting an S3 bucket](https://docs.aws.amazon.com/AmazonS3/latest/userguide/delete-bucket.html)
+4. Review any remaining bootstrap resources or retained resources in CloudFormation. Remove the `CDKToolkit` stack and its retained assets only if no other CDK apps use them. Review services created separately during a guide for continued charges.
+5. Remove ProfessionalBeginner from `chrome://extensions` and sign out of your developer AWS CLI profile with `aws logout --profile pb-dev`.
 
 ## What it costs
 
-Bedrock model calls are billed by usage. The backend may also incur charges for API Gateway, Lambda, Cognito, DynamoDB, CloudWatch, Firehose, and S3. Services you create while following a guide are billed separately and some, such as EC2 and RDS, can keep accruing costs while idle. Check the selected region and account plan before deploying. The CDK budget sends email when it crosses alert thresholds. Spending can continue after an alert. [Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) · [AWS Pricing Calculator](https://calculator.aws/) · [AWS Budgets](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html)
+Bedrock model calls and guardrail checks are billed by usage. The backend may also incur charges for API Gateway, Lambda, Cognito, DynamoDB, CloudWatch, Firehose, S3, and KMS. Services you create while following a guide are billed separately and some, such as EC2 and RDS, can keep accruing costs while idle. Check the selected region and account plan before deploying. The CDK budget sends email when it crosses alert thresholds. Spending can continue after an alert. [Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) · [AWS Pricing Calculator](https://calculator.aws/) · [AWS Budgets](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html)
 
 ## Privacy
 

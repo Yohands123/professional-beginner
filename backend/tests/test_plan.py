@@ -31,12 +31,14 @@ def test_unknown_service_is_custom_and_defaults_invalid_fields():
     plan = normalize_plan({"services": [service(
         id="New Service!", status="maybe", pillar="other", custom_steps=["Open the console."],
     )]})
-    [result] = plan["services"]
+    result, budget = plan["services"]
     assert result["id"] == "custom-newservice"
     assert result["guided"] is False
     assert result["status"] == "recommended"
     assert result["pillar"] == "operational"
     assert result["custom_steps"] == ["Open the console."]
+    assert budget["id"] == "budget"
+    assert budget["status"] == "recommended"
 
 
 def test_text_is_trimmed_and_truncated():

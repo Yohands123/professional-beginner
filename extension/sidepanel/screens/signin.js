@@ -7,14 +7,6 @@ export function render(root, state, send) {
       await busy(clicked, root, async () => {
         const auth = await send("auth.signIn", { signUp });
         if (!auth?.signedIn) throw new Error("Sign-in didn’t finish. Try again.");
-        if (!root.isConnected) return;
-        const prefs = await send("prefs.get");
-        const me = prefs.firstRunDone ? await send("api.call", { method: "GET", path: "/me" }) : null;
-        const next = !prefs.firstRunDone ? "firstrun" : me.connected ? "new" : "connect";
-        if (root.isConnected) {
-          state.set({ auth, prefs, me, accountNotice: null });
-          state.go(next);
-        }
       });
     } finally {
       actions.disabled = false;

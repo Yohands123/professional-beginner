@@ -6,15 +6,15 @@ This table describes the fields emitted by `backend/lambdas/pb/telemetry.py`. Mi
 | --- | --- | --- | --- | --- | --- |
 | `type` | string, required | `session_start`, `question_answered`, `plan_shown`, `plan_edited`, `step_started`, `check_result`, `explain_clicked`, `step_skipped`, `keep_anyway`, `step_done`, `session_end` | `plan_shown` | Identifies the recorded action | Selects input and label events |
 | `ts` | UTC minute string, server-generated | `YYYY-MM-DDTHH:MM` | `2026-12-08T20:05` | Orders events without recording seconds | Picks the shown and final plan |
-| `install_id` | UUID string, batch-derived | A UUID parsed by Python's `uuid.UUID`, stored in canonical lowercase hyphenated form | `1d6a100e-ca24-4c2d-ba21-cc347e7acbbe` | Supports suppression and deletion by install | Counts distinct installs and excludes suppressed installs |
+| `install_id` | UUID string, batch-derived | UUID v4 parsed by Python's `uuid.UUID`, stored in canonical lowercase hyphenated form | `1d6a100e-ca24-4c2d-ba21-cc347e7acbbe` | Supports suppression and deletion by install | Counts distinct installs and excludes suppressed installs |
 | `mode` | string | `beginner`, `pro` | `beginner` | Counts usage by explanation mode | None |
 | `region` | string | `ca-central-1`, `us-east-1`, `us-east-2`, `us-west-2`, `eu-west-1`, `eu-central-1`, `ap-south-1` | `ca-central-1` | Compares usage across supported regions | None |
 | `service_id` | string | Catalog service ID or `custom`. See Service IDs below. | `ec2` | Associates a step or check with its service | None |
-| `question_id` | string | Short token. See Tokens below. | `traffic` | Identifies the question an answer applies to | None in the initial export |
-| `answer_value` | string | Short token. See Tokens below. | `not_sure` | Records the selected option | Whether the user chose `not_sure` |
-| `check_name` | string | Short token. See Tokens below. | `ec2_imdsv2` | Identifies the configuration check | None |
+| `question_id` | string | A field from Question IDs below | `traffic` | Identifies the question an answer applies to | Part of the categorical question and answer pair |
+| `answer_value` | string | A value from Answer values below | `not_sure` | Records the selected option | Part of the categorical question and answer pair |
+| `check_name` | string | A check from Check names below | `ec2_imdsv2` | Identifies the configuration check | None |
 | `check_ok` | boolean | `true`, `false` | `true` | Reports whether the check passed | None |
-| `seconds` | integer | `0` through `7200`. Numeric input is clamped and fractional seconds are discarded. Python also accepts booleans here as integers. | `45` | Measures elapsed time | None |
+| `seconds` | integer | `0` through `7200`. Numeric input is clamped and fractional seconds are discarded. Booleans are rejected. | `45` | Measures elapsed time | None |
 | `app_tags` | array of strings | The sanitizer filters the first 20 entries against App tags below, then deduplicates and sorts them | `["flask", "python"]` | Records approved technology and architecture categories | Binary feature per approved tag |
 | `plan_services` | array of strings | The sanitizer filters and normalizes the first 15 entries as described under Service IDs, then deduplicates and sorts them | `["budget", "ec2"]` | Records the services originally shown | Reference recommendations |
 | `final_services` | array of strings | Same filtering, normalization and limits as `plan_services` | `["ec2"]` | Records the services the user kept | Binary training label per service |
@@ -27,8 +27,18 @@ This table describes the fields emitted by `backend/lambdas/pb/telemetry.py`. Mi
 
 `python`, `node`, `java`, `go`, `ruby`, `php`, `dotnet`, `flask`, `django`, `fastapi`, `express`, `nextjs`, `react`, `spring`, `rails`, `postgres`, `mysql`, `mongodb`, `redis`, `dynamodb`, `file_uploads`, `auth`, `payments`, `ai`, `ml_model`, `websockets`, `background_jobs`, `static_site`, `api_only`, `docker`, `serverless`.
 
-## Tokens
+## Question IDs
 
-The current sanitizer uses Python regex `^[a-z0-9_<>+\-.]{1,40}$` with `match`. The pattern checks the shape of the token. For training, the export separately checks against the approved answer value and omits question IDs and check names.
+`traffic`, `expected_users`, `traffic_pattern`, `needs_database`, `database_engine`, `file_uploads`, `user_logins`, `background_jobs`, `realtime`, `budget`, `uptime`, `compute_choice`, `deploy_method`, `custom_domain`, `email_sending`, `data_sensitivity`, `backups`, `environment`, `region_preference`.
+
+## Answer values
+
+`yes`, `no`, `not_sure`, `none`, `low`, `medium`, `high`, `under_100`, `100_1k`, `1k_10k`, `over_10k`, `steady`, `spiky`, `postgres`, `mysql`, `mariadb`, `dynamodb`, `mongodb`, `redis`, `ec2`, `lambda`, `ecs`, `lightsail`, `static`, `container`, `single_az`, `multi_az`, `under_10`, `10_50`, `50_200`, `over_200`, `best_effort`, `business_hours`, `always_on`, `dev`, `prod`, `both`, `manual`, `git_push`, `docker`, `public`, `internal`, `sensitive`.
+
+## Check names
+
+`alarm_exists`, `budget_exists`, `ec2_imdsv2`, `ec2_running`, `ec2_type_is`, `ec2_uses_sg`, `no_nat_gateway`, `rds_encrypted`, `rds_exists`, `rds_not_public`, `rds_port_only_from_sg`, `s3_bucket_exists`, `s3_public_blocked`, `sg_allows_port_from_anywhere`, `sg_exists`, `sg_ssh_not_open_to_world`, `subnets_in_two_azs`, `vpc_exists`.
+
+## Storage
 
 `dt` is a storage partition derived by Firehose from the UTC delivery date. It is used for retention and query filtering.

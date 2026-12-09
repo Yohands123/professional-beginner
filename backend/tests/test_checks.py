@@ -211,6 +211,14 @@ def test_unknown_check_does_not_call_any_service():
     assert result["detail"] == "Unknown check."
 
 
+def test_rds_port_requires_only_the_planned_security_group():
+    database_group = dict(DB_GROUP, IpPermissions=[
+        dict(DB_RULE, UserIdGroupPairs=[{"GroupId": "sg-web"}, {"GroupId": "sg-other"}]),
+    ])
+    clients = {"rds": RDS(DATABASE), "ec2": EC2(groups=[WEB_GROUP, database_group])}
+    assert checks.rds_port_only_from_sg(clients.__getitem__, PARAMS).ok is False
+
+
 @pytest.mark.parametrize(("required", "advice", "expected"), [
     ([True], [True], "pass"),
     ([True], [None], "pass"),

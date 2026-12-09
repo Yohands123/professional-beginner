@@ -8,7 +8,7 @@ Wait for a few thousand completed, opt-in sessions and the C9 storage and deleti
 
 Run `training_data.sql` in Athena engine 3 and download the result as a CSV. It exports completed sessions with both a shown plan and a final service list. Sessions count as similar when their approved app tags and answer features match. Each group needs at least 20 distinct installs. The export contains JSON arrays and omits timestamps and IDs.
 
-The planner currently generates arbitrary question IDs and answer values. The only fixed answer exported is whether the user chose `not_sure`. To add answer features, agree on a fixed set of question/answer pairs and update the sanitizer, query, data dictionary and trainer together.
+Each answer feature is a `question_id=value` pair from the sanitizer's fixed vocabularies. The export uses the latest recorded approved answer per question. Update the sanitizer, query, data dictionary and trainer together when the vocabularies change.
 
 Save the CSV outside the repo. Install scikit-learn, then run `python ml/train_recommender.py path/to/export.csv --output path/to/model.joblib`. The report uses a held-out random sample of sessions. Review precision, recall and support for each service. The output contains the fitted pipeline and its service columns in order. Keep the export and model private and load only artifacts you trust.
 

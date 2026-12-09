@@ -59,3 +59,15 @@ def test_dictionary_covers_sanitized_event_fields():
     read = set().union(*(probe.fields_read for probe in probes))
     assert emitted == documented
     assert read <= documented, f"Document and check additional input fields: {read - documented}"
+
+
+def test_documented_vocabularies_match_the_sanitizer():
+    document = DICTIONARY.read_text(encoding="utf-8")
+    for heading, vocabulary in {
+        "App tags": telemetry.APP_TAGS,
+        "Question IDs": telemetry.QUESTION_IDS,
+        "Answer values": telemetry.ANSWER_VALUES,
+        "Check names": telemetry.CHECK_NAMES,
+    }.items():
+        section = document.split(f"## {heading}\n\n", 1)[1].split("\n\n", 1)[0]
+        assert set(re.findall(r"`([a-z0-9_]+)`", section)) == vocabulary, heading
