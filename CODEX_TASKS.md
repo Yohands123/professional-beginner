@@ -102,3 +102,6 @@ Plus a short "What it costs" section and a "Privacy" section copied from `CLAUDE
   - `DELETE /events/{install_id}` (no auth, 1 rps): suppresses the ID. Monthly job (1st, 05:00 UTC) rewrites past partitions without it.
   - `settings.js` "Delete my usage data": `send("telemetry.deleteMine")` → `{deleted}`. Opt-out stays `prefs.set({telemetry:false})`. `DELETE /me` via `api.call` now also suppresses usage data and signs out; the response includes `usage_data`.
   - Please add tests: `test_jobs.py` (fake Athena/S3/DynamoDB: purge rewrites only affected past partitions, ignores non-date `dt` values, sessions SQL has no `install_id` column), `test_telemetry.py` (missing/invalid `event_id`/`session_id`/`schema_version` are dropped), `test_handlers.py` (`events_delete` rejects non-v4 IDs).
+- **Claude review of X1–X7 (passed: no security or budget problems).** Two follow-ups:
+  1. `settings.js`: add "Delete my usage data" (separate from opt-out) → `send("telemetry.deleteMine")`. Show the result line: "Excluded from training now; removed from storage within a month."
+  2. README teardown: the events KMS key is also kept after `cdk destroy`; after deleting the bucket, schedule deletion of the key (KMS → Customer managed keys → "ProfessionalBeginner anonymous usage events" → Schedule key deletion).

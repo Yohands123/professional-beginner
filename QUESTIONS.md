@@ -1,0 +1,15 @@
+# Open questions
+
+Decisions I made without waiting. Each one is easy to change; tell me if you want it the other way.
+
+1. **Verify polling timer.** The budget says "use `chrome.alarms` for anything periodic", but Chrome alarms can't fire more often than every 30 s, and checks should run every 10 s. So `sw.js` uses a one-shot `setTimeout` that is re-armed after each check (no `setInterval`, no busy loop), plus a 1-minute alarm as a backstop in case the worker is suspended. Polling stops when the panel closes or the console tab is hidden. OK?
+2. **Autofill reads switch state.** To turn "Block all public access" ON without accidentally turning it OFF, `content/fill.js` reads a checkbox's on/off state (`checked` / `aria-checked`). It never reads typed text or `.value`. I read the privacy rule "never reads input values" as being about typed content. Agree?
+3. **Cognito sign-up page.** "Create account" opens Cognito's `/signup` with the same PKCE + state parameters. I couldn't test this without a deployment. If Cognito drops the PKCE parameters there, the fallback is the normal sign-in page, which has a "Sign up" link. Check during C7.
+4. **Fonts.** Press Start 2P and Inter aren't bundled, so the panel and overlay fall back to local fonts. Loading them from Google would send a request on every page. Should I bundle the font files (both are OFL-licensed) in `extension/fonts/`?
+5. **Retained data on teardown.** I removed CDK's auto-delete helper Lambda because it needs wildcard S3 permissions. The events bucket and its KMS key are now kept after `cdk destroy`; the README says how to empty and delete the bucket. OK, or would you rather accept the helper's wildcard permissions?
+6. **Guardrail strictness.** The prompt-attack filter is set to HIGH on input. Real READMEs could trigger it by mistake. I'd tune it during C6 with the 5 real repos.
+7. **Account deletion is immediate.** `DELETE /me` deletes the Cognito user right away, with no grace period or undo. Is that what you want?
+8. **Trust policy tightened.** The read-only role now trusts only `role/ProfessionalBeginnerConnector`, not your whole account. Nobody has deployed the old template yet, so nothing breaks. But if that role is ever renamed, every user would need to update their stack.
+9. **Bedrock IAM scoping.** Permissions cover exactly the two model IDs in `cdk.json`. For inference-profile IDs (`us.`, `eu.`, `apac.`, `ca.`, `global.` prefixes), the underlying model is allowed in any region. If Bedrock rejects calls during C7, this is the first place to look.
+10. **Fixed telemetry vocabulary.** Question ids and answers must come from `plan.QUESTION_IDS` / `plan.ANSWER_VALUES`, or they're dropped before storage, because arbitrary text could identify someone. The planner is told to use that vocabulary. It may need widening after the C6 eval.
+11. **Restoring a saved guide after a restart.** If you chose Save, the guide comes back after a browser restart (from the local mirror). If you didn't, it's gone, as the Save prompt says.
