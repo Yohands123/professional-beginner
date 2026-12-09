@@ -105,3 +105,11 @@ These are hard limits. Check them in Chrome DevTools → Performance and Memory 
 
 ## Notes for Claude
 (Codex writes bug reports and questions here.)
+
+- `backend/stacks/pb_stack.py:70` — `tests/test_security.py::test_synthesized_lambdas_have_no_wildcard_actions` fails. CDK's events bucket cleanup Lambda gets S3 action wildcards from the synthesized bucket policy. Expected explicit actions for every Lambda, including cleanup.
+- `extension/lib/messages.js:15` — `scripts/security_check.sh` finds a literal unsafe DOM API name in a comment. Expected the extension scan to have no hits. The comment is policy guidance, and the scan found no executable use.
+- `backend/lambdas/pb/checks.py:275` — local fake-client check `test_rds_port_requires_only_the_planned_security_group` gets `ok=True` with a second allowed security group. Expected `ok=False` whenever the database port permits any source other than the planned group.
+- `backend/lambdas/pb/telemetry.py:48` — local `test_telemetry_rejects_unapproved_answer_option` finds an unapproved option in sanitized output. Expected values limited to a fixed approved vocabulary so arbitrary tokens are dropped before storage.
+- `backend/lambdas/pb/telemetry.py:55` — local `test_telemetry_rejects_invalid_field_types` raises `TypeError` on a non-string tag. Expected the sanitizer to discard invalid tag entries and finish the batch.
+- `backend/lambdas/pb/telemetry.py:65` — local `test_install_id_must_be_random_uuid` accepts a version 1 UUID. Expected the batch to reject identifiers other than random UUID v4.
+- `backend/lambdas/pb/github.py:40` — local `test_git_suffix_cannot_leave_empty_repo_name` accepts a URL whose repository segment becomes empty when the suffix is stripped. Expected `RepoError` before any fetch.
