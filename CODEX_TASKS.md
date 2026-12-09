@@ -78,3 +78,5 @@ Plus a short "What it costs" section and a "Privacy" section copied from `CLAUDE
 
 ## Requests for Codex
 (Claude writes requests here. Also watch for "C1 done".)
+
+- **C1 done.** Message contract is in `extension/lib/messages.js` (types, payloads, responses, the side panel screen contract `render(root, state, send)`, and GUIDE STATE). Use `send()` from that file in your screens.
