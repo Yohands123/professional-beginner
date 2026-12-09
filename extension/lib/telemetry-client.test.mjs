@@ -33,9 +33,12 @@ function setup({ deleteResults = [] } = {}) {
     // Snapshot of local state at the instant of the network call.
     calls.push({ url, method: init.method, body: init.body, state: structuredClone(data), alarms: [...alarmMap.keys()] });
     if (init.method === "DELETE") {
+      // A result is "ok", "network", a status number, or { status, body }.
       const r = results.length ? results.shift() : "ok";
       if (r === "network") throw new Error("offline");
-      return { ok: r === "ok", status: r === "ok" ? 200 : r };
+      const status = r === "ok" ? 200 : typeof r === "number" ? r : r.status;
+      const body = typeof r === "object" ? r.body : { error: "x" };
+      return { ok: status >= 200 && status < 300, status, json: async () => body };
     }
     return { ok: true, status: 200 };
   };
@@ -137,6 +140,43 @@ await test("retry with backoff eventually clears the pending ID", async () => {
   assert.strictEqual(statuses.at(-1), DONE_TEXT);
   assert.deepStrictEqual(pendingPushes, [true, true, true, false]);
   assert.strictEqual(posts(calls).length, 0);
+});
+
+await test("404 is never treated as done: keeps retrying with backoff and shows Deletion pending", async () => {
+  const { t, data, alarmMap, created, calls, statuses, pendingPushes } = setup({ deleteResults: [404, 404, 404, "ok"] });
+  await t.track({ type: "plan_shown" });
+  await t.stopAndDelete();
+  await t.retryDeletion();
+  await t.retryDeletion();
+  assert.strictEqual(await t.deletionPending(), true, "a 404 must not drop the pending ID");
+  assert.strictEqual(data.pendingDeletion.length, 1);
+  assert.ok(alarmMap.has(DELETE_ALARM), "retry is still scheduled");
+  assert.deepStrictEqual(created.filter(([n]) => n === DELETE_ALARM).map(([, i]) => i.delayInMinutes), [0.5, 1, 2]);
+  assert.deepStrictEqual(statuses.slice(-3), [PENDING_TEXT, PENDING_TEXT, PENDING_TEXT]);
+  assert.deepStrictEqual(pendingPushes, [true, true, true]);
+  await t.retryDeletion();                       // the endpoint is back
+  assert.ok(!("pendingDeletion" in data));
+  assert.strictEqual(statuses.at(-1), DONE_TEXT);
+  assert.strictEqual(posts(calls).length, 0);
+});
+
+await test("a 400 without our explicit code keeps retrying", async () => {
+  const { t, data } = setup({ deleteResults: [400, { status: 400, body: { error: "Bad request", code: "something_else" } },
+    { status: 400, body: null }] });
+  await t.track({ type: "plan_shown" });
+  await t.stopAndDelete();
+  await t.retryDeletion();
+  await t.retryDeletion();
+  assert.strictEqual(data.pendingDeletion.length, 1);
+  assert.strictEqual(data.deleteAttempts, 3);
+});
+
+await test("only a 400 with code invalid_install_id drops the pending ID", async () => {
+  const { t, data, alarmMap } = setup({ deleteResults: [{ status: 400, body: { error: "That isn't a usage-data ID.", code: "invalid_install_id" } }] });
+  await t.track({ type: "plan_shown" });
+  const r = await t.stopAndDelete();
+  assert.deepStrictEqual(r, { stopped: true, deleted: true, pending: false });
+  assert.ok(!("pendingDeletion" in data) && !alarmMap.has(DELETE_ALARM));
 });
 
 await test("backoff is capped at 60 minutes", async () => {

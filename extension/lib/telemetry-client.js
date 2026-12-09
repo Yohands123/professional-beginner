@@ -97,6 +97,22 @@ export function createTelemetry({ local, alarms, fetch, apiUrl, schemaVersion, s
     return retryDeletion();
   }
 
+  // True when the ID is done: deleted (2xx), or our API explicitly says it can never be valid
+  // (400 + code "invalid_install_id"). Everything else (network, 404, 429, 5xx, a 400 from
+  // anything that isn't our API) keeps it pending, so a deletion is never silently abandoned.
+  async function deleteOne(id) {
+    let res;
+    try {
+      res = await fetch(`${apiUrl}/events/${encodeURIComponent(id)}`, { method: "DELETE" });
+    } catch {
+      return false;
+    }
+    if (res.ok) return true;
+    if (res.status !== 400) return false;
+    const body = await res.json().catch(() => null);
+    return body?.code === "invalid_install_id";
+  }
+
   // One deletion attempt for every pending ID; reschedules itself with backoff until all succeed.
   async function retryDeletion() {
     const { pendingDeletion, deleteAttempts } = await local.get(["pendingDeletion", "deleteAttempts"]);
@@ -104,14 +120,7 @@ export function createTelemetry({ local, alarms, fetch, apiUrl, schemaVersion, s
     if (pending.length && configured()) {
       const left = [];
       for (const id of pending) {
-        let res = null;
-        try {
-          res = await fetch(`${apiUrl}/events/${encodeURIComponent(id)}`, { method: "DELETE" });
-        } catch {
-          res = null;
-        }
-        // 400/404 can never succeed for this ID; anything else (network, 429, 5xx) is retried.
-        if (!(res && (res.ok || res.status === 400 || res.status === 404))) left.push(id);
+        if (!(await deleteOne(id))) left.push(id);
       }
       pending = left;
     } else if (!configured()) {

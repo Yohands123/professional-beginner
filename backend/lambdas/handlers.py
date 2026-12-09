@@ -266,7 +266,8 @@ def events_delete(event, _ctx):
     Same answer whether or not the ID ever sent anything, so it reveals nothing."""
     install = uuid4((event.get("pathParameters") or {}).get("install_id"))
     if not install:
-        raise HttpError(400, "That isn't a usage-data ID.")
+        # The extension drops a pending deletion ONLY on this exact code; anything else is retried.
+        raise HttpError(400, "That isn't a usage-data ID.", code="invalid_install_id")
     store.suppress_install(install)  # source of truth (jobs export it)
     jobs.mark_suppressed(install)    # Athena's exclusion list sees it before we say so
     return {"suppressed": True, "note": "Excluded from training now; removed from storage within a month."}

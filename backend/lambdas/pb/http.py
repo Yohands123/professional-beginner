@@ -9,10 +9,11 @@ ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "")  # the extension's origin;
 
 
 class HttpError(Exception):
-    def __init__(self, status: int, message: str):
+    def __init__(self, status: int, message: str, code: str | None = None):
         super().__init__(message)
         self.status = status
         self.message = message
+        self.code = code  # stable machine-readable reason, for clients that act on it
 
 
 def respond(status: int, body: dict) -> dict:
@@ -65,7 +66,7 @@ def handler_wrapper(fn):
         try:
             return respond(200, fn(event, context))
         except HttpError as e:
-            return respond(e.status, {"error": e.message})
+            return respond(e.status, {"error": e.message, **({"code": e.code} if e.code else {})})
         except Exception as e:  # log the type only, never the payload
             print(f"unhandled {type(e).__name__}")
             return respond(500, {"error": "Something went wrong. Try again."})
