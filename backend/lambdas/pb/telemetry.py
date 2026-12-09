@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 from .catalog import CATALOG
 from .plan import ANSWER_VALUES, APP_TAGS, QUESTION_IDS
+from .schema import SCHEMA_VERSION
 
 EVENT_TYPES = {
     "session_start", "question_answered", "plan_shown", "plan_edited", "step_started",
@@ -31,10 +32,28 @@ def _services(v):
     return sorted({s for s in (_service(x) for x in v[:15]) if s})
 
 
+def uuid4(v) -> str | None:
+    """Canonical form of a random (version 4) UUID, else None."""
+    if not isinstance(v, str) or len(v) > 40:
+        return None
+    try:
+        u = uuid.UUID(v)
+    except ValueError:
+        return None
+    return str(u) if u.version == 4 else None
+
+
 def clean_event(e: dict) -> dict | None:
     if not isinstance(e, dict) or not isinstance(e.get("type"), str) or e["type"] not in EVENT_TYPES:
         return None
-    out = {"type": e["type"], "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M")}
+    # v2 envelope: required, so every stored row can be deduplicated and grouped by session.
+    if e.get("schema_version") != SCHEMA_VERSION or isinstance(e.get("schema_version"), bool):
+        return None
+    event_id, session_id = uuid4(e.get("event_id")), uuid4(e.get("session_id"))
+    if not event_id or not session_id:
+        return None
+    out = {"schema_version": SCHEMA_VERSION, "event_id": event_id, "session_id": session_id,
+           "type": e["type"], "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M")}
     if isinstance(e.get("mode"), str) and e["mode"] in MODES:
         out["mode"] = e["mode"]
     if isinstance(e.get("region"), str) and e["region"] in REGIONS:
@@ -60,14 +79,9 @@ def clean_event(e: dict) -> dict | None:
 
 
 def clean_batch(payload: dict) -> tuple[str | None, list[dict]]:
-    install = payload.get("install_id")
-    try:
-        parsed = uuid.UUID(str(install))  # must be a random (version 4) UUID, nothing else
-    except (ValueError, TypeError):
+    install = uuid4(payload.get("install_id"))  # must be a random (version 4) UUID, nothing else
+    if not install:
         return None, []
-    if parsed.version != 4:
-        return None, []
-    install = str(parsed)
     raw = payload.get("events")
     events = [c for c in (clean_event(e) for e in (raw if isinstance(raw, list) else [])[:50]) if c]
     for ev in events:

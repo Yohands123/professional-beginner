@@ -22,7 +22,8 @@ from pb.checks import run_checks, summarize, cloudtrail_seen
 from pb.github import Repo, RepoError
 from pb.http import handler_wrapper, body, user_id, user_name, HttpError
 from pb.redact import redact
-from pb.telemetry import clean_batch
+from pb import jobs
+from pb.telemetry import clean_batch, uuid4
 
 REGIONS = {"ca-central-1", "us-east-1", "us-east-2", "us-west-2", "eu-west-1", "eu-central-1", "ap-south-1"}
 ROLE_ARN = re.compile(r"^arn:aws:iam::(\d{12}):role/(ProfessionalBeginnerReadOnly[\w+=,.@-]{0,40})$")
@@ -250,13 +251,34 @@ def events(event, _ctx):
     global _firehose
     data = body(event, max_bytes=20_000)
     install, cleaned = clean_batch(data)
-    if not install or not cleaned:
+    if not install or not cleaned or store.is_suppressed(install):
         return {"accepted": 0}
     _firehose = _firehose or boto3.client("firehose")
     _firehose.put_record_batch(
         DeliveryStreamName=os.environ["FIREHOSE_NAME"],
         Records=[{"Data": (json.dumps(e) + "\n").encode()} for e in cleaned])
     return {"accepted": len(cleaned)}
+
+
+@handler_wrapper
+def events_delete(event, _ctx):
+    """DELETE /events/{install_id}: no auth (the ID is anonymous), tightly rate-limited.
+    Same answer whether or not the ID ever sent anything, so it reveals nothing."""
+    install = uuid4((event.get("pathParameters") or {}).get("install_id"))
+    if not install:
+        raise HttpError(400, "That isn't a usage-data ID.")
+    store.suppress_install(install)
+    return {"suppressed": True, "note": "Excluded from training now; removed from storage within a month."}
+
+
+# ---------------- scheduled jobs (EventBridge, not the API) ----------------
+
+def job_sessions(_event, _ctx):
+    return jobs.build_sessions()
+
+
+def job_purge(_event, _ctx):
+    return jobs.purge_suppressed()
 
 
 @handler_wrapper

@@ -302,6 +302,23 @@ async function flushTelemetry() {
   status(`Sent ${batch.length} anonymous usage event${batch.length === 1 ? "" : "s"}.`);
 }
 
+// "Delete my usage data": the server adds the ID to the suppression list (training excludes it
+// at once; a monthly job purges it from storage). Then the ID and queue are forgotten here.
+async function deleteUsageData() {
+  const { installId } = await L.get("installId");
+  if (installId && !CONFIG.API_URL.includes("REPLACE")) {
+    status("Deleting your anonymous usage data…");
+    const res = await fetch(`${CONFIG.API_URL}/events/${encodeURIComponent(installId)}`, { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) throw new UserError("Couldn't reach the server to delete your usage data. Try again.");
+  }
+  await L.remove(["installId", "tq"]);
+  await chrome.alarms.clear("pb-telemetry");
+  const { prefs } = await L.get("prefs");
+  await L.set({ prefs: { ...DEFAULT_PREFS, ...(prefs || {}), telemetry: false } });
+  status(installId ? "Usage data deleted: excluded from training now, removed from storage within a month." : "No usage data to delete.");
+  return { deleted: Boolean(installId) };
+}
+
 // ---------------------------------------------------------------- guide state machine
 
 async function getGuide() {
@@ -685,7 +702,12 @@ async function handle(m, sender, kind) {
     case "auth.state": return authState();
     case "api.call": {
       const data = await api(m.method, m.path, m.body);
-      if (m.path === "/me" && m.method === "DELETE") await signOut();
+      if (m.path === "/me" && m.method === "DELETE") {
+        // Account deleted: also suppress this browser's anonymous usage data, then sign out.
+        const usage = await deleteUsageData().catch(() => ({ deleted: false, failed: true }));
+        await signOut();
+        return { ...data, usage_data: usage };
+      }
       return data;
     }
     case "guide.start": return startGuide(m, sender);
@@ -737,6 +759,7 @@ async function handle(m, sender, kind) {
       return {};
     }
     case "telemetry.track": return { queued: await track(m.event) };
+    case "telemetry.deleteMine": return deleteUsageData();
     case "prefs.get": return getPrefs();
     case "prefs.set": return setPrefs(m);
     default: throw new UserError("Unknown message.");

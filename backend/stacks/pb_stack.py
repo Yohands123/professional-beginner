@@ -1,7 +1,8 @@
 """ProfessionalBeginner backend, as code.
 
 Cognito (sign-in) -> HTTP API (JWT auth, throttling) -> Lambda -> Bedrock / DynamoDB / user's read-only role
-Anonymous opt-in events -> Firehose -> S3 (dt= partitions) -> Glue table -> Athena
+Anonymous opt-in events -> Firehose (JSON -> Parquet) -> S3 (SSE-KMS, dt= partitions) -> Glue -> Athena
+Scheduled jobs: daily sessions table (CTAS), monthly purge of suppressed installs
 Budget alarm on this account so Bedrock usage can't surprise you.
 """
 from aws_cdk import (
@@ -9,10 +10,13 @@ from aws_cdk import (
     aws_apigatewayv2 as apigw,
     aws_apigatewayv2_authorizers as authz,
     aws_apigatewayv2_integrations as integ,
+    aws_athena as athena,
     aws_bedrock as bedrock,
     aws_budgets as budgets,
     aws_cognito as cognito,
     aws_dynamodb as ddb,
+    aws_events as events,
+    aws_events_targets as targets,
     aws_glue as glue,
     aws_iam as iam,
     aws_kinesisfirehose as firehose,
@@ -22,6 +26,12 @@ from aws_cdk import (
     aws_s3 as s3,
 )
 from constructs import Construct
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lambdas"))
+from pb import schema  # noqa: E402  (pure data, shared with the Lambdas)
 
 
 class ProfessionalBeginnerStack(Stack):
@@ -63,49 +73,107 @@ class ProfessionalBeginnerStack(Stack):
                                  refresh_token_validity=Duration.days(30),
                                  prevent_user_existence_errors=True)
 
-        # ---------- telemetry pipeline (anonymous, opt-in) ----------
+        # ---------- telemetry pipeline (anonymous, opt-in), schema v2 ----------
+        # Firehose (JSON in) -> Parquet via the Glue table -> S3 (SSE-KMS, dt= partitions) -> Athena.
         events_key = kms.Key(self, "EventsKey", enable_key_rotation=True,
                              description="ProfessionalBeginner anonymous usage events")
         events_bucket = s3.Bucket(self, "Events",
                                   encryption=s3.BucketEncryption.KMS, encryption_key=events_key, bucket_key_enabled=True,
                                   block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
                                   enforce_ssl=True,
-                                  lifecycle_rules=[s3.LifecycleRule(expiration=Duration.days(365))],
+                                  lifecycle_rules=[
+                                      s3.LifecycleRule(id="retention-12-months", expiration=Duration.days(365)),
+                                      s3.LifecycleRule(id="athena-results", prefix="athena-results/", expiration=Duration.days(7)),
+                                      s3.LifecycleRule(id="staging", prefix="staging/", expiration=Duration.days(2)),
+                                      s3.LifecycleRule(id="errors", prefix="errors/", expiration=Duration.days(30)),
+                                      s3.LifecycleRule(id="multipart", abort_incomplete_multipart_upload_after=Duration.days(1)),
+                                  ],
                                   # No auto-delete helper Lambda (it needs wildcard S3 actions). The bucket is
                                   # kept on `cdk destroy`; README explains how to empty and delete it.
                                   removal_policy=RemovalPolicy.RETAIN)
-        fh_role = iam.Role(self, "FirehoseRole", assumed_by=iam.ServicePrincipal("firehose.amazonaws.com"))
-        events_bucket.grant_write(fh_role)
-        stream = firehose.CfnDeliveryStream(self, "EventsStream",
-            delivery_stream_type="DirectPut",
-            extended_s3_destination_configuration=firehose.CfnDeliveryStream.ExtendedS3DestinationConfigurationProperty(
-                bucket_arn=events_bucket.bucket_arn, role_arn=fh_role.role_arn,
-                prefix="events/dt=!{timestamp:yyyy-MM-dd}/",
-                error_output_prefix="errors/!{firehose:error-output-type}/dt=!{timestamp:yyyy-MM-dd}/",
-                compression_format="GZIP",
-                buffering_hints=firehose.CfnDeliveryStream.BufferingHintsProperty(interval_in_seconds=300, size_in_m_bs=5)))
-        stream.node.add_dependency(fh_role)
+        bucket_arn, objects_arn = events_bucket.bucket_arn, events_bucket.arn_for_objects("*")
+        glue_arns = [f"arn:aws:glue:{Aws.REGION}:{Aws.ACCOUNT_ID}:catalog",
+                     f"arn:aws:glue:{Aws.REGION}:{Aws.ACCOUNT_ID}:database/{schema.DATABASE}",
+                     f"arn:aws:glue:{Aws.REGION}:{Aws.ACCOUNT_ID}:table/{schema.DATABASE}/*"]
+        key_use = iam.PolicyStatement(actions=["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey"],
+                                      resources=[events_key.key_arn])
 
         glue_db = glue.CfnDatabase(self, "EventsDb", catalog_id=Aws.ACCOUNT_ID,
-                                   database_input=glue.CfnDatabase.DatabaseInputProperty(name="pb_events"))
+                                   database_input=glue.CfnDatabase.DatabaseInputProperty(name=schema.DATABASE))
         col = lambda n, t="string": glue.CfnTable.ColumnProperty(name=n, type=t)  # noqa: E731
-        glue_table = glue.CfnTable(self, "EventsTable", catalog_id=Aws.ACCOUNT_ID, database_name="pb_events",
+        glue_table = glue.CfnTable(self, "EventsTable", catalog_id=Aws.ACCOUNT_ID, database_name=schema.DATABASE,
             table_input=glue.CfnTable.TableInputProperty(
-                name="events", table_type="EXTERNAL_TABLE",
-                parameters={"projection.enabled": "true", "projection.dt.type": "date",
+                name=schema.EVENTS_TABLE, table_type="EXTERNAL_TABLE",
+                parameters={"classification": "parquet", "schema_version": str(schema.SCHEMA_VERSION),
+                            "projection.enabled": "true", "projection.dt.type": "date",
                             "projection.dt.format": "yyyy-MM-dd", "projection.dt.range": "2026-01-01,NOW",
                             "storage.location.template": f"s3://{events_bucket.bucket_name}/events/dt=${{dt}}/"},
                 partition_keys=[col("dt")],
                 storage_descriptor=glue.CfnTable.StorageDescriptorProperty(
                     location=f"s3://{events_bucket.bucket_name}/events/",
+                    input_format="org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat",
+                    output_format="org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat",
+                    serde_info=glue.CfnTable.SerdeInfoProperty(
+                        serialization_library="org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe"),
+                    columns=[col(n, t) for n, t in schema.EVENT_COLUMNS])))
+        glue_table.add_dependency(glue_db)
+        suppressed_glue = glue.CfnTable(self, "SuppressedGlueTable", catalog_id=Aws.ACCOUNT_ID, database_name=schema.DATABASE,
+            table_input=glue.CfnTable.TableInputProperty(
+                name=schema.SUPPRESSED_TABLE, table_type="EXTERNAL_TABLE", parameters={"classification": "json"},
+                storage_descriptor=glue.CfnTable.StorageDescriptorProperty(
+                    location=f"s3://{events_bucket.bucket_name}/suppressed/",
                     input_format="org.apache.hadoop.mapred.TextInputFormat",
                     output_format="org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat",
                     serde_info=glue.CfnTable.SerdeInfoProperty(serialization_library="org.openx.data.jsonserde.JsonSerDe"),
-                    columns=[col("type"), col("ts"), col("install_id"), col("mode"), col("region"), col("service_id"),
-                             col("question_id"), col("answer_value"), col("check_name"), col("check_ok", "boolean"),
-                             col("seconds", "int"), col("app_tags", "array<string>"),
-                             col("plan_services", "array<string>"), col("final_services", "array<string>")])))
-        glue_table.add_dependency(glue_db)
+                    columns=[col("install_id")])))
+        suppressed_glue.add_dependency(glue_db)
+
+        fh_role = iam.Role(self, "FirehoseRole", assumed_by=iam.ServicePrincipal("firehose.amazonaws.com"))
+        fh_role.add_to_policy(iam.PolicyStatement(
+            actions=["s3:AbortMultipartUpload", "s3:GetBucketLocation", "s3:GetObject", "s3:ListBucket",
+                     "s3:ListBucketMultipartUploads", "s3:PutObject"], resources=[bucket_arn, objects_arn]))
+        fh_role.add_to_policy(key_use)
+        fh_role.add_to_policy(iam.PolicyStatement(
+            actions=["glue:GetTable", "glue:GetTableVersion", "glue:GetTableVersions"], resources=glue_arns))
+        stream = firehose.CfnDeliveryStream(self, "EventsStream",
+            delivery_stream_type="DirectPut",
+            extended_s3_destination_configuration=firehose.CfnDeliveryStream.ExtendedS3DestinationConfigurationProperty(
+                bucket_arn=bucket_arn, role_arn=fh_role.role_arn,
+                prefix="events/dt=!{timestamp:yyyy-MM-dd}/",
+                error_output_prefix="errors/!{firehose:error-output-type}/dt=!{timestamp:yyyy-MM-dd}/",
+                compression_format="UNCOMPRESSED",  # Parquet is compressed (Snappy) by the serializer
+                # Record format conversion requires a buffer of at least 64 MB.
+                buffering_hints=firehose.CfnDeliveryStream.BufferingHintsProperty(interval_in_seconds=300, size_in_m_bs=64),
+                data_format_conversion_configuration=firehose.CfnDeliveryStream.DataFormatConversionConfigurationProperty(
+                    enabled=True,
+                    input_format_configuration=firehose.CfnDeliveryStream.InputFormatConfigurationProperty(
+                        deserializer=firehose.CfnDeliveryStream.DeserializerProperty(
+                            open_x_json_ser_de=firehose.CfnDeliveryStream.OpenXJsonSerDeProperty())),
+                    output_format_configuration=firehose.CfnDeliveryStream.OutputFormatConfigurationProperty(
+                        serializer=firehose.CfnDeliveryStream.SerializerProperty(
+                            parquet_ser_de=firehose.CfnDeliveryStream.ParquetSerDeProperty(compression="SNAPPY"))),
+                    schema_configuration=firehose.CfnDeliveryStream.SchemaConfigurationProperty(
+                        catalog_id=Aws.ACCOUNT_ID, database_name=schema.DATABASE, table_name=schema.EVENTS_TABLE,
+                        region=Aws.REGION, role_arn=fh_role.role_arn, version_id="LATEST"))))
+        stream.node.add_dependency(fh_role)
+        stream.add_dependency(glue_table)
+
+        # "Delete my usage data": install IDs training must exclude (and the monthly job purges).
+        suppressed = ddb.Table(self, "SuppressedInstalls",
+                               partition_key=ddb.Attribute(name="install_id", type=ddb.AttributeType.STRING),
+                               billing_mode=ddb.BillingMode.PAY_PER_REQUEST,
+                               point_in_time_recovery_specification=ddb.PointInTimeRecoverySpecification(
+                                   point_in_time_recovery_enabled=True),
+                               removal_policy=RemovalPolicy.DESTROY)
+
+        athena_wg = athena.CfnWorkGroup(self, "JobsWorkGroup", name="pb-jobs", recursive_delete_option=True,
+            work_group_configuration=athena.CfnWorkGroup.WorkGroupConfigurationProperty(
+                enforce_work_group_configuration=True,
+                bytes_scanned_cutoff_per_query=2_000_000_000,  # cost guard: 2 GB per query
+                result_configuration=athena.CfnWorkGroup.ResultConfigurationProperty(
+                    output_location=f"s3://{events_bucket.bucket_name}/athena-results/",
+                    encryption_configuration=athena.CfnWorkGroup.EncryptionConfigurationProperty(
+                        encryption_option="SSE_KMS", kms_key=events_key.key_arn))))
 
         # ---------- model safety: Bedrock Guardrails on both models ----------
         guardrail = bedrock.CfnGuardrail(self, "Guardrail",
@@ -132,7 +200,8 @@ class ProfessionalBeginnerStack(Stack):
                       "WRITER_MODEL_ID": writer_model_id, "SERVICE_ACCOUNT_ID": Aws.ACCOUNT_ID,
                       "FIREHOSE_NAME": stream.ref, "ALLOWED_ORIGIN": extension_origin,
                       "GUARDRAIL_ID": guardrail.attr_guardrail_id, "GUARDRAIL_VERSION": guardrail_version.attr_version,
-                      "USER_POOL_ID": pool.user_pool_id}
+                      "USER_POOL_ID": pool.user_pool_id, "SUPPRESSED_TABLE": suppressed.table_name,
+                      "EVENTS_BUCKET": events_bucket.bucket_name, "ATHENA_WORKGROUP": athena_wg.name}
         code = lambda_.Code.from_asset("lambdas", exclude=["**/__pycache__", "tests"])
 
         # The ONE role allowed to assume users' read-only roles. Its fixed name lets the onboarding
@@ -188,6 +257,33 @@ class ProfessionalBeginnerStack(Stack):
             actions=["sts:AssumeRole"], resources=["arn:aws:iam::*:role/ProfessionalBeginnerReadOnly"]))
         f_events.add_to_role_policy(iam.PolicyStatement(actions=["firehose:PutRecordBatch"], resources=[stream.attr_arn]))
 
+        # ---------- usage data: deletion + scheduled jobs ----------
+        f_events_delete = fn("EventsDelete", "events_delete", memory=256)
+        suppressed.grant(f_events_delete, "dynamodb:PutItem")
+        suppressed.grant(f_events, "dynamodb:GetItem")  # ignore events from suppressed installs
+        f_job_sessions = fn("JobSessions", "job_sessions", timeout=600, memory=256)
+        f_job_purge = fn("JobPurge", "job_purge", timeout=900, memory=256)
+        wg_arn = f"arn:aws:athena:{Aws.REGION}:{Aws.ACCOUNT_ID}:workgroup/{athena_wg.name}"
+        for f in (f_job_sessions, f_job_purge):
+            suppressed.grant(f, "dynamodb:Scan")
+            f.add_to_role_policy(iam.PolicyStatement(
+                actions=["athena:StartQueryExecution", "athena:GetQueryExecution", "athena:GetQueryResults",
+                         "athena:StopQueryExecution"], resources=[wg_arn]))
+            f.add_to_role_policy(iam.PolicyStatement(
+                actions=["glue:GetDatabase", "glue:GetTable", "glue:GetTables", "glue:GetPartition",
+                         "glue:GetPartitions", "glue:BatchGetPartition", "glue:CreateTable", "glue:DeleteTable",
+                         "glue:UpdateTable"], resources=glue_arns))
+            f.add_to_role_policy(iam.PolicyStatement(
+                actions=["s3:GetBucketLocation", "s3:ListBucket", "s3:ListBucketMultipartUploads"], resources=[bucket_arn]))
+            f.add_to_role_policy(iam.PolicyStatement(
+                actions=["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload",
+                         "s3:ListMultipartUploadParts"], resources=[objects_arn]))
+            f.add_to_role_policy(key_use)
+        events.Rule(self, "DailySessions", schedule=events.Schedule.cron(minute="0", hour="4"),
+                    targets=[targets.LambdaFunction(f_job_sessions)])
+        events.Rule(self, "MonthlyPurge", schedule=events.Schedule.cron(minute="0", hour="5", day="1", month="*"),
+                    targets=[targets.LambdaFunction(f_job_purge)])
+
         # ---------- API ----------
         api = apigw.HttpApi(self, "Api", cors_preflight=apigw.CorsPreflightOptions(
             allow_origins=[extension_origin], allow_headers=["authorization", "content-type"],
@@ -196,9 +292,12 @@ class ProfessionalBeginnerStack(Stack):
         jwt = authz.HttpJwtAuthorizer("Jwt", f"https://cognito-idp.{Aws.REGION}.amazonaws.com/{pool.user_pool_id}",
                                       jwt_audience=[client.user_pool_client_id])
 
+        all_routes = []
+
         def route(path, methods, f, auth=True):
-            api.add_routes(path=path, methods=methods, integration=integ.HttpLambdaIntegration(f"{f.node.id}Int{len(path)}{methods[0].value}", f),
-                           authorizer=jwt if auth else None)
+            all_routes.extend(api.add_routes(
+                path=path, methods=methods, integration=integ.HttpLambdaIntegration(f"{f.node.id}Int{len(path)}{methods[0].value}", f),
+                authorizer=jwt if auth else None))
 
         M = apigw.HttpMethod
         route("/analyze", [M.POST], f_analyze)
@@ -210,11 +309,20 @@ class ProfessionalBeginnerStack(Stack):
         route("/projects/{id}", [M.GET, M.PUT, M.DELETE], f_projects)
         route("/me", [M.GET, M.PUT, M.DELETE], f_me)
         route("/events", [M.POST], f_events, auth=False)
+        route("/events/{install_id}", [M.DELETE], f_events_delete, auth=False)
         route("/catalog", [M.GET], f_catalog, auth=False)
 
         stage = api.default_stage.node.default_child
         stage.default_route_settings = apigw.CfnStage.RouteSettingsProperty(
             throttling_burst_limit=20, throttling_rate_limit=10)
+        # Unauthenticated routes get tighter limits.
+        stage.route_settings = {
+            "POST /events": {"ThrottlingBurstLimit": 10, "ThrottlingRateLimit": 5},
+            "DELETE /events/{install_id}": {"ThrottlingBurstLimit": 2, "ThrottlingRateLimit": 1},
+            "GET /catalog": {"ThrottlingBurstLimit": 10, "ThrottlingRateLimit": 5},
+        }
+        for r in all_routes:  # per-route settings need the routes to exist first
+            stage.node.add_dependency(r)
 
         # ---------- cost guardrail ----------
         budgets.CfnBudget(self, "MonthlyBudget",

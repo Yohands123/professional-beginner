@@ -72,6 +72,26 @@ def delete_everything(uid: str) -> int:
     return len(items)
 
 
+_suppressed = None
+
+
+def suppressed_table():
+    global _suppressed
+    if _suppressed is None:
+        _suppressed = boto3.resource("dynamodb").Table(os.environ["SUPPRESSED_TABLE"])
+    return _suppressed
+
+
+def suppress_install(install_id: str) -> None:
+    """'Delete my usage data': training excludes this ID from now on; a monthly job purges it from S3."""
+    suppressed_table().put_item(Item={"install_id": install_id,
+                                      "suppressed_at": datetime.now(timezone.utc).strftime("%Y-%m-%d")})
+
+
+def is_suppressed(install_id: str) -> bool:
+    return "Item" in suppressed_table().get_item(Key={"install_id": install_id}, ProjectionExpression="install_id")
+
+
 def take_usage(uid: str, kind: str, limit: int) -> bool:
     """Atomically count one request; False once today's limit is reached."""
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")

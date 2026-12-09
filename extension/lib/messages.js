@@ -234,6 +234,13 @@ export const TYPES = {
     response: { queued: "boolean" },
   },
 
+  "telemetry.deleteMine": {
+    from: ["panel"],
+    desc: "Delete my usage data: DELETE /events/{install_id} (no auth), then forget the ID and queue and turn usage data off.",
+    payload: {},
+    response: { deleted: "boolean (false if there was nothing to delete)" },
+  },
+
   // ---------- preferences ----------
   "prefs.get": {
     from: ["panel"],
