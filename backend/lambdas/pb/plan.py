@@ -3,6 +3,8 @@
 The model must return a plan through the `submit_plan` tool. We validate and
 normalise it here, so the UI only ever renders well-formed, size-limited data.
 """
+import re
+
 from .catalog import CATALOG, MAX_CUSTOM_STEPS
 
 PILLARS = {"security", "reliability", "performance", "cost", "operational", "sustainability"}
@@ -81,6 +83,23 @@ class PlanError(ValueError):
     pass
 
 
+_PARAM_VALUE = re.compile(r"^[A-Za-z0-9 ._:/()+-]{1,63}$")
+
+
+def _params(sid: str, raw) -> dict:
+    """Guided services keep only the catalog's own settings, with plain values. Custom services get none."""
+    allowed = CATALOG.get(sid, {}).get("defaults", {})
+    out = {}
+    for k, v in (raw if isinstance(raw, dict) else {}).items():
+        if k not in allowed or isinstance(v, bool):
+            continue
+        if isinstance(v, (int, float)) and 0 <= v <= 100000:
+            out[k] = v
+        elif isinstance(v, str) and _PARAM_VALUE.match(v.strip()) and not re.search(r"0\.0\.0\.0|::/0|\*", v):
+            out[k] = v.strip()
+    return out
+
+
 def _s(v, n):
     if not isinstance(v, str):
         raise PlanError("expected text")
@@ -102,8 +121,7 @@ def normalize_plan(raw: dict) -> dict:
             "why": _s(s.get("why", ""), 240),
             "pillar": s.get("pillar") if s.get("pillar") in PILLARS else "operational",
             "est_monthly_usd": round(max(0.0, min(float(s.get("est_monthly_usd") or 0), 100000.0)), 2),
-            "params": {k: v for k, v in (s.get("params") or {}).items()
-                       if isinstance(k, str) and isinstance(v, (str, int, float)) and len(str(v)) <= 80},
+            "params": _params(sid, s.get("params")),
             "order": i + 1,
             "guided": sid in CATALOG,
         }
@@ -112,6 +130,20 @@ def normalize_plan(raw: dict) -> dict:
         services.append(svc)
     if not services:
         raise PlanError("plan has no services")
+    # Plan rules are enforced here, not trusted to the model (a repo README could try to change them):
+    # one entry per id, and the budget alarm is always present and always last.
+    seen, unique = set(), []
+    for svc in services:
+        if svc["id"] not in seen:
+            seen.add(svc["id"])
+            unique.append(svc)
+    budget = next((x for x in unique if x["id"] == "budget"), None) or {
+        "id": "budget", "title": CATALOG["budget"]["title"], "status": "recommended",
+        "why": "So AWS emails you before you overspend.", "pillar": "cost", "est_monthly_usd": 0.0,
+        "params": {}, "guided": True}
+    services = [x for x in unique if x["id"] != "budget"][:11] + [budget]
+    for i, svc in enumerate(services):
+        svc["order"] = i + 1
 
     questions = []
     for q in (raw.get("questions") or [])[:6]:

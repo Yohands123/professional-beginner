@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 import boto3
 
 from pb import store
-from pb.agent import run_planner, write_card, AgentError
+from pb.agent import run_planner, write_card, wrap, AgentError
 from pb.catalog import CATALOG, resolve_params, public_catalog
 from pb.checks import run_checks, summarize, cloudtrail_seen
 from pb.github import Repo, RepoError
@@ -63,10 +63,10 @@ def analyze(event, _ctx):
     if repo:
         parts.append(f"Public repo: github.com/{repo.owner}/{repo.name}. Use list_repo_files and read_repo_file.")
     if description:
-        parts.append(f"<user_description>\n{description}\n</user_description>")
+        parts.append(wrap("user_description", description))
     if answers:
         prev = data.get("previous_summary", "")
-        parts.append(f"Previous plan summary: {str(prev)[:500]}\n<user_answers>\n{json.dumps(answers)}\n</user_answers>\n"
+        parts.append(f"Previous plan summary:\n{wrap('data', str(prev)[:500])}\n{wrap('user_answers', json.dumps(answers))}\n"
                      "Update the plan using these answers. Ask no question that's already answered.")
     if not repo and not description:
         raise HttpError(400, "Give a public GitHub link or describe your project.")
@@ -93,8 +93,8 @@ def explain(event, _ctx):
     question, found = redact(str(data.get("question", ""))[:500])
     prompt = (f"Service: {entry.get('title', sid)}. Step: {str(data.get('substep_id',''))[:40]}.\n"
               f"AWS handles: {entry.get('aws_handles','')}. User handles: {entry.get('you_handle','')}.\n"
-              f"<data>{topic}</data>\n"
-              + (f"<data>User question: {question}</data>\n" if question else "")
+              f"{wrap('data', topic)}\n"
+              + (f"{wrap('data', 'User question: ' + question)}\n" if question else "")
               + ("Explain in depth (up to 8 sentences), with why it matters and a real-world analogy."
                  if depth == "deep" else "Explain in at most 3 short sentences."))
     return {"text": write_card(prompt), "redacted": found}

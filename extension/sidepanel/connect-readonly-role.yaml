@@ -32,6 +32,9 @@ Resources:
             Condition:
               StringEquals:
                 sts:ExternalId: !Ref ExternalId
+              # Only ProfessionalBeginner's verifier role, not anything else in that account.
+              ArnEquals:
+                aws:PrincipalArn: !Sub "arn:aws:iam::${TrustedAccountId}:role/ProfessionalBeginnerConnector"
       Policies:
         - PolicyName: look-at-settings-only
           PolicyDocument:
@@ -61,10 +64,21 @@ Resources:
                   - kms:Decrypt
                   - rds-data:*
                   - dynamodb:GetItem
+                  - dynamodb:BatchGetItem
                   - dynamodb:Query
                   - dynamodb:Scan
+                  - dynamodb:PartiQLSelect
                   - logs:GetLogEvents
                   - logs:FilterLogEvents
+                  - logs:StartQuery
+                  - logs:GetQueryResults
+                  - ec2:GetPasswordData
+                  - ec2:GetConsoleOutput
+                  - ec2:GetConsoleScreenshot
+                  - rds:DownloadDBLogFilePortion
+                  - lambda:GetFunction
+                  - athena:GetQueryResults
+                  - sts:AssumeRole
                 Resource: "*"
 
 Outputs:

@@ -5,7 +5,7 @@ Privacy rule: nothing here logs request bodies, headers or tokens.
 import json
 import os
 
-ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "*")
+ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "")  # the extension's origin; never "*"
 
 
 class HttpError(Exception):
@@ -16,13 +16,16 @@ class HttpError(Exception):
 
 
 def respond(status: int, body: dict) -> dict:
+    headers = {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+    }
+    if ALLOWED_ORIGIN:
+        headers["access-control-allow-origin"] = ALLOWED_ORIGIN
     return {
         "statusCode": status,
-        "headers": {
-            "content-type": "application/json",
-            "access-control-allow-origin": ALLOWED_ORIGIN,
-            "cache-control": "no-store",
-        },
+        "headers": headers,
         "body": json.dumps(body, default=str),
     }
 

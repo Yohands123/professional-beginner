@@ -1,0 +1,36 @@
+#!/bin/sh
+# Secret scan before every commit (CLAUDE.md: "Secret-scan the repo before every commit").
+# Enable once per clone:  git config core.hooksPath .githooks
+# Uses gitleaks when installed; otherwise a built-in pattern scan of the staged lines,
+# so a commit is never unscanned.
+
+if command -v gitleaks >/dev/null 2>&1; then
+  if gitleaks git --help >/dev/null 2>&1; then
+    gitleaks git --staged --redact --no-banner . || { echo "pre-commit: gitleaks found a possible secret. Commit blocked." >&2; exit 1; }
+  else
+    gitleaks protect --staged --redact --no-banner || { echo "pre-commit: gitleaks found a possible secret. Commit blocked." >&2; exit 1; }
+  fi
+  exit 0
+fi
+
+echo "pre-commit: gitleaks isn't installed (winget install gitleaks); using the built-in scan." >&2
+added=$(git diff --cached -U0 --no-color --diff-filter=ACM | grep '^+' | grep -v '^+++')
+[ -z "$added" ] && exit 0
+
+hits=$(printf '%s\n' "$added" | grep -n -E \
+  -e '(AKIA|ASIA|AGPA|AIDA|AROA|ANPA)[A-Z0-9]{16}' \
+  -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' \
+  -e 'gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}' \
+  -e 'xox[abprs]-[A-Za-z0-9-]{10,}' \
+  -e 'AIza[0-9A-Za-z_-]{35}' \
+  -e '(^|[^A-Za-z])sk-[A-Za-z0-9_-]{20,}' \
+  -e '[a-z]+://[^[:space:]:/@"'"'"']+:[^[:space:]@"'"'"']+@[^[:space:]"'"'"']+' \
+  -e '(aws_secret_access_key|secret_access_key|aws_secret)[[:space:]"'"'"']*[:=][[:space:]"'"'"']*[A-Za-z0-9/+=]{40}' \
+  | cut -c1-80)
+if [ -n "$hits" ]; then
+  echo "pre-commit: possible secret in staged changes (first 80 chars shown):" >&2
+  printf '%s\n' "$hits" >&2
+  echo "Remove it (and rotate it if it was real). Commit blocked." >&2
+  exit 1
+fi
+exit 0

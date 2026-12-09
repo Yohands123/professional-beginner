@@ -9,12 +9,14 @@ from aws_cdk import (
     aws_apigatewayv2 as apigw,
     aws_apigatewayv2_authorizers as authz,
     aws_apigatewayv2_integrations as integ,
+    aws_bedrock as bedrock,
     aws_budgets as budgets,
     aws_cognito as cognito,
     aws_dynamodb as ddb,
     aws_glue as glue,
     aws_iam as iam,
     aws_kinesisfirehose as firehose,
+    aws_kms as kms,
     aws_lambda as lambda_,
     aws_logs as logs,
     aws_s3 as s3,
@@ -62,8 +64,10 @@ class ProfessionalBeginnerStack(Stack):
                                  prevent_user_existence_errors=True)
 
         # ---------- telemetry pipeline (anonymous, opt-in) ----------
+        events_key = kms.Key(self, "EventsKey", enable_key_rotation=True,
+                             description="ProfessionalBeginner anonymous usage events")
         events_bucket = s3.Bucket(self, "Events",
-                                  encryption=s3.BucketEncryption.S3_MANAGED,
+                                  encryption=s3.BucketEncryption.KMS, encryption_key=events_key, bucket_key_enabled=True,
                                   block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
                                   enforce_ssl=True,
                                   lifecycle_rules=[s3.LifecycleRule(expiration=Duration.days(365))],
@@ -103,41 +107,82 @@ class ProfessionalBeginnerStack(Stack):
                              col("plan_services", "array<string>"), col("final_services", "array<string>")])))
         glue_table.add_dependency(glue_db)
 
+        # ---------- model safety: Bedrock Guardrails on both models ----------
+        guardrail = bedrock.CfnGuardrail(self, "Guardrail",
+            name="professional-beginner",
+            blocked_input_messaging="That request was blocked by the safety filter.",
+            blocked_outputs_messaging="That answer was blocked by the safety filter.",
+            content_policy_config=bedrock.CfnGuardrail.ContentPolicyConfigProperty(filters_config=[
+                bedrock.CfnGuardrail.ContentFilterConfigProperty(type=t, input_strength="MEDIUM", output_strength="MEDIUM")
+                for t in ("SEXUAL", "VIOLENCE", "HATE", "INSULTS", "MISCONDUCT")
+            ] + [
+                # Prompt attacks (e.g. a README saying "ignore your instructions") are checked on input only.
+                bedrock.CfnGuardrail.ContentFilterConfigProperty(type="PROMPT_ATTACK", input_strength="HIGH", output_strength="NONE"),
+            ]),
+            sensitive_information_policy_config=bedrock.CfnGuardrail.SensitiveInformationPolicyConfigProperty(
+                pii_entities_config=[bedrock.CfnGuardrail.PiiEntityConfigProperty(type=t, action="ANONYMIZE")
+                                     for t in ("AWS_ACCESS_KEY", "AWS_SECRET_KEY", "PASSWORD")]))
+        guardrail_version = bedrock.CfnGuardrailVersion(self, "GuardrailVersion",
+                                                        guardrail_identifier=guardrail.attr_guardrail_id)
+
         # ---------- functions ----------
+        # Bedrock model-invocation logging is an account setting and stays OFF (we never turn it on),
+        # so prompts are not stored. Each function gets only the permissions it uses.
         common_env = {"TABLE_NAME": table.table_name, "ANALYZER_MODEL_ID": analyzer_model_id,
                       "WRITER_MODEL_ID": writer_model_id, "SERVICE_ACCOUNT_ID": Aws.ACCOUNT_ID,
-                      "FIREHOSE_NAME": stream.ref, "ALLOWED_ORIGIN": extension_origin}
+                      "FIREHOSE_NAME": stream.ref, "ALLOWED_ORIGIN": extension_origin,
+                      "GUARDRAIL_ID": guardrail.attr_guardrail_id, "GUARDRAIL_VERSION": guardrail_version.attr_version}
         code = lambda_.Code.from_asset("lambdas", exclude=["**/__pycache__", "tests"])
 
-        def fn(name, handler, timeout=20, memory=512):
-            f = lambda_.Function(self, name, runtime=lambda_.Runtime.PYTHON_3_12, handler=f"handlers.{handler}",
-                                 code=code, timeout=Duration.seconds(timeout), memory_size=memory,
-                                 environment=common_env, architecture=lambda_.Architecture.ARM_64,
-                                 log_retention=logs.RetentionDays.TWO_WEEKS)
-            return f
+        # The ONE role allowed to assume users' read-only roles. Its fixed name lets the onboarding
+        # template trust exactly this role (aws:PrincipalArn) instead of our whole account.
+        connector_role = iam.Role(self, "ConnectorRole", role_name="ProfessionalBeginnerConnector",
+                                  assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"))
+
+        def fn(name, handler, timeout=20, memory=512, role=None):
+            log_group = logs.LogGroup(self, f"{name}Logs", retention=logs.RetentionDays.TWO_WEEKS,
+                                      removal_policy=RemovalPolicy.DESTROY)
+            return lambda_.Function(self, name, runtime=lambda_.Runtime.PYTHON_3_12, handler=f"handlers.{handler}",
+                                    code=code, timeout=Duration.seconds(timeout), memory_size=memory,
+                                    environment=common_env, architecture=lambda_.Architecture.ARM_64,
+                                    log_group=log_group, role=role)
 
         f_analyze = fn("Analyze", "analyze", timeout=29, memory=1024)
         f_explain = fn("Explain", "explain")
         f_connect_info = fn("ConnectInfo", "connect_info")
-        f_connect = fn("Connect", "connect")
-        f_verify = fn("Verify", "verify", timeout=25)
+        f_connect = fn("Connect", "connect", role=connector_role)
+        f_verify = fn("Verify", "verify", timeout=25, role=connector_role)
         f_projects = fn("Projects", "projects")
         f_me = fn("Me", "me")
         f_events = fn("EventsFn", "events", memory=256)
         f_catalog = fn("Catalog", "catalog", memory=256)
+        connector_role.add_managed_policy(
+            iam.ManagedPolicy.from_aws_managed_policy_name("service-role/AWSLambdaBasicExecutionRole"))
 
-        for f in (f_analyze, f_explain, f_connect_info, f_connect, f_verify, f_projects, f_me):
-            table.grant_read_write_data(f)
+        # DynamoDB: exact actions per function (see pb/store.py for which call uses what).
+        table.grant(f_analyze, "dynamodb:UpdateItem")                                   # usage limit
+        table.grant(f_explain, "dynamodb:UpdateItem")
+        table.grant(f_connect_info, "dynamodb:GetItem", "dynamodb:UpdateItem")
+        table.grant(connector_role, "dynamodb:GetItem", "dynamodb:UpdateItem")          # connect + verify
+        table.grant(f_projects, "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:DeleteItem")
+        table.grant(f_me, "dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:Query", "dynamodb:BatchWriteItem")
 
-        bedrock = iam.PolicyStatement(actions=["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
-                                      resources=["arn:aws:bedrock:*::foundation-model/*",
-                                                 f"arn:aws:bedrock:*:{Aws.ACCOUNT_ID}:inference-profile/*"])
-        f_analyze.add_to_role_policy(bedrock)
-        f_explain.add_to_role_policy(bedrock)
+        # Bedrock: only the two configured models (an inference profile also needs its underlying model).
+        def model_arns(model_id):
+            base = model_id.split(".", 1)[1] if model_id.split(".", 1)[0] in ("us", "eu", "apac", "ca", "global") else model_id
+            arns = [f"arn:aws:bedrock:*::foundation-model/{base}"]
+            if base != model_id:
+                arns.append(f"arn:aws:bedrock:{Aws.REGION}:{Aws.ACCOUNT_ID}:inference-profile/{model_id}")
+            return arns
+
+        for f, model_id in ((f_analyze, analyzer_model_id), (f_explain, writer_model_id)):
+            f.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=model_arns(model_id)))
+            f.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:ApplyGuardrail"],
+                                                     resources=[guardrail.attr_guardrail_arn]))
+        # The Price List API has no resource-level permissions, so "*" is the only valid resource here.
         f_analyze.add_to_role_policy(iam.PolicyStatement(actions=["pricing:GetProducts"], resources=["*"]))
-        assume = iam.PolicyStatement(actions=["sts:AssumeRole"], resources=["arn:aws:iam::*:role/ProfessionalBeginnerReadOnly"])
-        f_connect.add_to_role_policy(assume)
-        f_verify.add_to_role_policy(assume)
+        connector_role.add_to_policy(iam.PolicyStatement(
+            actions=["sts:AssumeRole"], resources=["arn:aws:iam::*:role/ProfessionalBeginnerReadOnly"]))
         f_events.add_to_role_policy(iam.PolicyStatement(actions=["firehose:PutRecordBatch"], resources=[stream.attr_arn]))
 
         # ---------- API ----------
