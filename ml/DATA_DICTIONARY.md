@@ -1,9 +1,12 @@
 # Usage event data dictionary
 
-This table describes the fields emitted by `backend/lambdas/pb/telemetry.py`. Missing or rejected optional fields are omitted. The server processes at most 50 events per batch. C9 adds version and event/session identifiers, which belong in this table when the sanitizer emits them.
+This table describes the fields emitted by `backend/lambdas/pb/telemetry.py` and stored under the schema in `backend/lambdas/pb/schema.py`. Missing or rejected optional fields are omitted. The server processes at most 50 events per batch.
 
 | Field | Type | Allowed values | Example | Why collected | Recommender use |
 | --- | --- | --- | --- | --- | --- |
+| `schema_version` | integer, required | `2` | `2` | Identifies the event format | Selects supported events for export |
+| `event_id` | UUID string, required | UUID v4, stored in canonical lowercase hyphenated form | `7814df87-0c39-400a-a309-7f053bb5c70f` | Identifies an individual event so retries can be deduplicated | Deduplication and deterministic ordering within a minute |
+| `session_id` | UUID string, required | UUID v4, stored in canonical lowercase hyphenated form | `293bd525-5bc5-4574-b47b-a6c426226e17` | Groups events from one guide session without using an account ID | Groups events before creating a training row |
 | `type` | string, required | `session_start`, `question_answered`, `plan_shown`, `plan_edited`, `step_started`, `check_result`, `explain_clicked`, `step_skipped`, `keep_anyway`, `step_done`, `session_end` | `plan_shown` | Identifies the recorded action | Selects input and label events |
 | `ts` | UTC minute string, server-generated | `YYYY-MM-DDTHH:MM` | `2026-12-08T20:05` | Orders events without recording seconds | Picks the shown and final plan |
 | `install_id` | UUID string, batch-derived | UUID v4 parsed by Python's `uuid.UUID`, stored in canonical lowercase hyphenated form | `1d6a100e-ca24-4c2d-ba21-cc347e7acbbe` | Supports suppression and deletion by install | Counts distinct installs and excludes suppressed installs |
@@ -41,4 +44,4 @@ This table describes the fields emitted by `backend/lambdas/pb/telemetry.py`. Mi
 
 ## Storage
 
-`dt` is a storage partition derived by Firehose from the UTC delivery date. It is used for retention and query filtering.
+`dt` is a storage partition derived by Firehose from the UTC delivery date. Version 2 events use Snappy Parquet under `events_v2/dt=YYYY-MM-DD/`. The partition is used for retention and query filtering.

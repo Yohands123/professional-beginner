@@ -87,8 +87,9 @@ python scripts/configure_extension.py outputs.json
    ```
 
 3. CDK retains the usage events bucket. Find its name under `EventsBucket` in `outputs.json`. After confirming the name and account, use **Empty** and then **Delete** in the S3 console to permanently remove the bucket and its stored events. [Deleting an S3 bucket](https://docs.aws.amazon.com/AmazonS3/latest/userguide/delete-bucket.html)
-4. Review any remaining bootstrap resources or retained resources in CloudFormation. Remove the `CDKToolkit` stack and its retained assets only if no other CDK apps use them. Review services created separately during a guide for continued charges.
-5. Remove ProfessionalBeginner from `chrome://extensions` and sign out of your developer AWS CLI profile with `aws logout --profile pb-dev`.
+4. After deleting the events bucket, open **KMS → Customer managed keys** in the same region. Find the retained key with the description **ProfessionalBeginner anonymous usage events**. Confirm the key belongs to this deployment and is unused elsewhere, then choose **Schedule key deletion**. [AWS KMS key deletion](https://docs.aws.amazon.com/kms/latest/developerguide/deleting-keys.html)
+5. Review any remaining bootstrap resources or retained resources in CloudFormation. Remove the `CDKToolkit` stack and its retained assets only if no other CDK apps use them. Review services created separately during a guide for continued charges.
+6. Remove ProfessionalBeginner from `chrome://extensions` and sign out of your developer AWS CLI profile with `aws logout --profile pb-dev`.
 
 ## What it costs
 

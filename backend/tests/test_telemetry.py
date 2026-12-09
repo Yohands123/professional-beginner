@@ -1,12 +1,15 @@
 import uuid
 
+import pytest
+
+from pb.schema import SCHEMA_VERSION
 from pb.telemetry import clean_batch, clean_event
 
 
 def event(**fields):
     return {
         "type": "plan_shown",
-        "schema_version": 2,
+        "schema_version": SCHEMA_VERSION,
         "event_id": str(uuid.uuid4()),
         "session_id": str(uuid.uuid4()),
         **fields,
@@ -27,6 +30,24 @@ def test_bad_install_id_rejects_entire_batch():
 def test_install_id_must_be_random_uuid():
     version_one = "00000000-0000-1000-8000-000000000000"
     assert clean_batch({"install_id": version_one, "events": [event()]}) == (None, [])
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("schema_version", None),
+    ("schema_version", 1),
+    ("event_id", "not-a-uuid"),
+    ("session_id", "00000000-0000-1000-8000-000000000000"),
+])
+def test_event_requires_the_v2_envelope(field, value):
+    assert clean_event(event(**{field: value})) is None
+
+
+def test_event_ids_are_normalized():
+    raw = event()
+    clean = clean_event(raw | {"event_id": raw["event_id"].upper(), "session_id": raw["session_id"].upper()})
+    assert clean["schema_version"] == SCHEMA_VERSION
+    assert clean["event_id"] == raw["event_id"]
+    assert clean["session_id"] == raw["session_id"]
 
 
 def test_answer_value_does_not_include_free_text():

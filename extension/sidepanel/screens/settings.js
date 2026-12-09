@@ -2,6 +2,7 @@ import { button, busy, h } from "../../lib/dom.js";
 import { WE_COLLECT, WE_NEVER_COLLECT } from "./firstrun.js";
 
 const ROLE_NOTICE = "Delete the ProfessionalBeginnerReadOnly stack in your AWS account to disconnect the role.";
+const USAGE_NOTICE = "Excluded from training now; removed from storage within a month.";
 
 function usageDetails() {
   return h("div", {},
@@ -41,14 +42,49 @@ export function render(root, state, send) {
     if (telemetry.isConnected) telemetry.checked = prefs.telemetry === true;
   });
 
+  const usageConfirmation = h("div", { hidden: true });
+  const deleteUsage = button("Delete my usage data", () => {
+    confirm.hidden = true;
+    usageConfirmation.hidden = false;
+    confirmUsage.focus();
+  }, "warn");
+  const cancelUsage = button("Cancel", () => {
+    usageConfirmation.hidden = true;
+    deleteUsage.focus();
+  });
+  const confirmUsage = button("Delete usage data", async () => {
+    preferences.disabled = true;
+    deleteButton.disabled = true;
+    signOutButton.disabled = true;
+    try {
+      await busy(confirmUsage, root, async () => {
+        const { deleted } = await send("telemetry.deleteMine");
+        const usageNotice = deleted ? USAGE_NOTICE : "This browser has no usage-data ID to submit.";
+        if (root.isConnected) state.set({ prefs: { ...prefs, telemetry: false }, usageNotice });
+      });
+    } finally {
+      preferences.disabled = false;
+      deleteButton.disabled = false;
+      signOutButton.disabled = false;
+    }
+  }, "warn");
+  usageConfirmation.append(
+    h("p", {}, "Delete the anonymous usage data associated with this browser and turn sharing off?"),
+    h("div", { class: "row" }, cancelUsage, confirmUsage),
+  );
+
   const confirm = h("section", { class: "card", hidden: true, "aria-label": "Confirm deletion" });
   const deleteButton = button("Delete all my data", () => {
+    usageConfirmation.hidden = true;
     confirm.hidden = false;
     confirmDelete.focus();
   }, "warn");
 
-  function showSignIn(auth, accountNotice = null) {
-    state.set({ auth, me: null, guide: null, plan: null, draft: null, answers: {}, accountNotice });
+  function showSignIn(auth, accountNotice = null, usageDeletionPending = false) {
+    state.set({
+      auth, me: null, guide: null, plan: null, draft: null, answers: {},
+      accountNotice, usageDeletionPending, usageNotice: null,
+    });
     state.go("signin");
   }
 
@@ -63,6 +99,7 @@ export function render(root, state, send) {
     cancel.disabled = true;
     signOutButton.disabled = true;
     deleteButton.disabled = true;
+    preferences.disabled = true;
     let dataDeleted = false;
     try {
       const result = await send("api.call", { method: "DELETE", path: "/me" });
@@ -70,18 +107,20 @@ export function render(root, state, send) {
       const deleted = result?.account_deleted
         ? "Your sign-in account, profile, and saved projects were deleted."
         : "Your profile and saved projects were deleted.";
-      const notice = `${deleted} ${ROLE_NOTICE}`;
+      const usage = result?.usage_data;
+      const notice = [deleted, usage?.deleted && USAGE_NOTICE, ROLE_NOTICE].filter(Boolean).join(" ");
       confirm.replaceChildren(h("p", { role: "status" }, notice));
       const auth = await send("auth.state");
-      showSignIn(auth.signedIn ? await send("auth.signOut") : auth, notice);
+      showSignIn(auth.signedIn ? await send("auth.signOut") : auth, notice, usage?.failed === true);
     } finally {
       cancel.disabled = false;
       signOutButton.disabled = false;
       deleteButton.disabled = dataDeleted;
+      preferences.disabled = dataDeleted;
     }
   }), "warn");
   confirm.append(
-    h("p", {}, "Delete your sign-in account, profile, and saved projects? You’ll be signed out."),
+    h("p", {}, "Delete your sign-in account, profile, saved projects, and usage data from this browser? You’ll be signed out."),
     h("div", { class: "row" }, cancel, confirmDelete),
   );
   const preferences = h("fieldset", { style: "border:0;padding:0;margin:0;min-width:0", "aria-label": "Preferences" },
@@ -94,6 +133,10 @@ export function render(root, state, send) {
       h("h2", {}, "Usage data"),
       h("label", { class: "option" }, telemetry, "Share anonymous usage data"),
       usageDetails(),
+      h("p", { class: "muted" }, "To delete earlier usage data, make the request before turning sharing off. Turning sharing off removes this browser’s usage-data ID."),
+      h("div", { class: "row" }, deleteUsage),
+      usageConfirmation,
+      state.usageNotice && h("p", { role: "status" }, state.usageNotice),
     ),
   );
   root.append(

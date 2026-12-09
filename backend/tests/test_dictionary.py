@@ -3,6 +3,7 @@ import uuid
 from pathlib import Path
 
 from pb import telemetry
+from pb.schema import EVENT_COLUMNS, SCHEMA_VERSION
 
 
 DICTIONARY = Path(__file__).resolve().parents[2] / "ml" / "DATA_DICTIONARY.md"
@@ -32,7 +33,7 @@ def test_dictionary_covers_sanitized_event_fields():
     probes = [
         EventProbe({
             "type": kind,
-            "schema_version": 2,
+            "schema_version": SCHEMA_VERSION,
             "event_id": str(uuid.uuid4()),
             "session_id": session_id,
             "mode": "beginner",
@@ -57,7 +58,7 @@ def test_dictionary_covers_sanitized_event_fields():
     assert len(sanitized) == len(probes)
     emitted = set().union(*sanitized)
     read = set().union(*(probe.fields_read for probe in probes))
-    assert emitted == documented
+    assert emitted == documented == {name for name, _ in EVENT_COLUMNS}
     assert read <= documented, f"Document and check additional input fields: {read - documented}"
 
 
