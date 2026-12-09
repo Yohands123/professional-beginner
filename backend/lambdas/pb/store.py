@@ -9,7 +9,7 @@ Nothing secret is ever stored: no keys, no passwords, no repo contents.
 """
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import boto3
 from boto3.dynamodb.conditions import Key
@@ -60,9 +60,15 @@ def delete_project(uid: str, project_id: str) -> None:
 def delete_everything(uid: str) -> int:
     t = table()
     items = t.query(KeyConditionExpression=Key("pk").eq(f"USER#{uid}"))["Items"]
+    keys = [{"pk": i["pk"], "sk": i["sk"]} for i in items]
+    # Request counters live under USAGE#<sub>#<day> and expire after 3 days; delete the live ones too.
+    today = datetime.now(timezone.utc)
+    for d in range(4):
+        day = (today - timedelta(days=d)).strftime("%Y-%m-%d")
+        keys += [{"pk": f"USAGE#{uid}#{day}", "sk": kind} for kind in ("analyze", "explain", "verify")]
     with t.batch_writer() as b:
-        for i in items:
-            b.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
+        for k in keys:
+            b.delete_item(Key=k)
     return len(items)
 
 

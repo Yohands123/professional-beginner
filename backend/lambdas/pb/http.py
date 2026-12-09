@@ -51,6 +51,15 @@ def user_id(event: dict) -> str:
     return sub
 
 
+def user_name(event: dict) -> str:
+    """Cognito username from the access token (with email sign-in it's a random id, same as sub)."""
+    claims = (event.get("requestContext", {}).get("authorizer", {}).get("jwt", {}) or {}).get("claims", {})
+    name = claims.get("username") or claims.get("cognito:username") or claims.get("sub")
+    if not name:
+        raise HttpError(401, "Sign in first.")
+    return name
+
+
 def handler_wrapper(fn):
     def wrapped(event, context):
         try:

@@ -43,7 +43,7 @@ export function render(root, state, send) {
     const r = await send("api.call", { method: "POST", path: "/analyze", body: { repo_url: repoUrl || undefined, description, region: draft.region } });
     go.textContent = "Make my plan";
     const plan = r.plan;
-    send("telemetry.track", { event: { type: "plan_shown", plan_services: plan.services.map((s) => s.id), region: draft.region } }).catch(() => {});
+    send("telemetry.track", { event: { type: "plan_shown", plan_services: plan.services.map((s) => s.id), app_tags: plan.app_tags || [], region: draft.region } }).catch(() => {});
     state.set({ draft, plan, answers: {}, redacted: [...found, ...(r.redacted || [])] });
     state.go(plan.questions?.length ? "questionnaire" : "plan");
   }), "primary");

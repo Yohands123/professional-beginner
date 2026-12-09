@@ -39,7 +39,7 @@ export function render(root, state, send) {
         },
       });
       const plan = { ...r.plan, questions: [] }; // answered: don't ask again
-      send("telemetry.track", { event: { type: "plan_shown", plan_services: plan.services.map((s) => s.id), region: d.region } }).catch(() => {});
+      send("telemetry.track", { event: { type: "plan_shown", plan_services: plan.services.map((s) => s.id), app_tags: plan.app_tags || [], region: d.region } }).catch(() => {});
       state.set({ plan, answers });
       state.go("plan");
     }), "primary");

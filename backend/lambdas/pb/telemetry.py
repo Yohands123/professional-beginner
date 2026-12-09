@@ -6,16 +6,11 @@ import uuid
 from datetime import datetime, timezone
 
 from .catalog import CATALOG
-from .plan import ANSWER_VALUES, QUESTION_IDS
+from .plan import ANSWER_VALUES, APP_TAGS, QUESTION_IDS
 
 EVENT_TYPES = {
     "session_start", "question_answered", "plan_shown", "plan_edited", "step_started",
     "check_result", "explain_clicked", "step_skipped", "keep_anyway", "step_done", "session_end",
-}
-APP_TAGS = {
-    "python", "node", "java", "go", "ruby", "php", "dotnet", "flask", "django", "fastapi", "express", "nextjs",
-    "react", "spring", "rails", "postgres", "mysql", "mongodb", "redis", "dynamodb", "file_uploads", "auth",
-    "payments", "ai", "ml_model", "websockets", "background_jobs", "static_site", "api_only", "docker", "serverless",
 }
 MODES = {"beginner", "pro"}
 CHECK_NAMES = {c["name"] for e in CATALOG.values() for c in e["checks"]}

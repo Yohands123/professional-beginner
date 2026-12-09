@@ -20,7 +20,7 @@ from pb.agent import run_planner, write_card, wrap, AgentError
 from pb.catalog import CATALOG, resolve_params, public_catalog
 from pb.checks import run_checks, summarize, cloudtrail_seen
 from pb.github import Repo, RepoError
-from pb.http import handler_wrapper, body, user_id, HttpError
+from pb.http import handler_wrapper, body, user_id, user_name, HttpError
 from pb.redact import redact
 from pb.telemetry import clean_batch
 
@@ -232,8 +232,11 @@ def me(event, _ctx):
         store.update_profile(uid, **fields)
         return {"updated": sorted(fields)}
     if method == "DELETE":
-        n = store.delete_everything(uid)
-        return {"deleted_items": n, "note": "Also delete the ProfessionalBeginnerReadOnly stack in your AWS account."}
+        n = store.delete_everything(uid)  # profile, projects, connection, request counters
+        # Then the sign-in account itself. This also invalidates every token for it.
+        boto3.client("cognito-idp").admin_delete_user(UserPoolId=os.environ["USER_POOL_ID"], Username=user_name(event))
+        return {"deleted_items": n, "account_deleted": True,
+                "note": "Also delete the ProfessionalBeginnerReadOnly stack in your AWS account."}
     raise HttpError(405, "Method not allowed.")
 
 

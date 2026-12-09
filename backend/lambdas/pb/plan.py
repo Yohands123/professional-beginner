@@ -10,6 +10,13 @@ from .catalog import CATALOG, MAX_CUSTOM_STEPS
 PILLARS = {"security", "reliability", "performance", "cost", "operational", "sustainability"}
 STATUSES = {"needed", "recommended"}
 
+# What kind of app this is (used by the plan and by anonymous telemetry; nothing else is kept).
+APP_TAGS = {
+    "python", "node", "java", "go", "ruby", "php", "dotnet", "flask", "django", "fastapi", "express", "nextjs",
+    "react", "spring", "rails", "postgres", "mysql", "mongodb", "redis", "dynamodb", "file_uploads", "auth",
+    "payments", "ai", "ml_model", "websockets", "background_jobs", "static_site", "api_only", "docker", "serverless",
+}
+
 # Fixed vocabulary for questionnaire ids and option values. The planner is told to use it,
 # and anonymous telemetry keeps ONLY these (anything else could carry identifying text).
 QUESTION_IDS = {
@@ -32,6 +39,8 @@ PLAN_SCHEMA = {
     "required": ["app_summary", "confidence", "services", "questions", "left_out"],
     "properties": {
         "app_summary": {"type": "string", "description": "One sentence: what the app is."},
+        "app_tags": {"type": "array", "items": {"type": "string", "enum": sorted(APP_TAGS)},
+                     "description": "What the app is built with / does, from the allowed list only."},
         "confidence": {"type": "number", "description": "0-1: how sure you are about the plan."},
         "questions": {
             "type": "array",
@@ -166,6 +175,8 @@ def normalize_plan(raw: dict) -> dict:
     total = round(sum(s["est_monthly_usd"] for s in services), 2)
     return {
         "app_summary": _s(raw.get("app_summary", ""), 200),
+        "app_tags": sorted({t for t in (raw.get("app_tags") if isinstance(raw.get("app_tags"), list) else [])[:20]
+                            if isinstance(t, str) and t in APP_TAGS}),
         "confidence": max(0.0, min(float(raw.get("confidence") or 0), 1.0)),
         "questions": questions,
         "services": services,

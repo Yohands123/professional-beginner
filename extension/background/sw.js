@@ -106,13 +106,14 @@ async function saveTokens(tok) {
   if (tok.refresh_token) await L.set({ refreshToken: tok.refresh_token });
 }
 
-async function signIn() {
+async function signIn(signUp = false) {
   configured();
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
   const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
   const redirect = chrome.identity.getRedirectURL();
-  const url = new URL(`https://${CONFIG.AUTH_DOMAIN}/oauth2/authorize`);
+  // Same PKCE + state for both; Cognito's /signup page returns the code to the same redirect.
+  const url = new URL(`https://${CONFIG.AUTH_DOMAIN}/${signUp ? "signup" : "oauth2/authorize"}`);
   url.search = new URLSearchParams({
     response_type: "code", client_id: CONFIG.CLIENT_ID, redirect_uri: redirect, scope: "openid email",
     state, code_challenge: challenge, code_challenge_method: "S256",
@@ -315,6 +316,7 @@ async function setGuide(g, { mirror = false } = {}) {
   return g;
 }
 
+// Returns true only if the server copy was written.
 async function saveRemote(g) {
   status("Saving your plan…");
   try {
@@ -322,8 +324,10 @@ async function saveRemote(g) {
       title: g.title, plan: g.plan, completed: g.completed, answers: g.answers, region: g.region,
     });
     status("Saved plan.");
+    return true;
   } catch (e) {
-    status(`Couldn't save: ${e.message}`);
+    status(`Saved on this device only. Couldn't save online: ${e.message}`);
+    return false;
   }
 }
 
@@ -379,7 +383,7 @@ async function stopGuide(sendEnd = true) {
   const g = await getGuide();
   stopPolling();
   if (g?.tabId) sendToTab(g.tabId, { type: "overlay.hide" });
-  if (g && sendEnd) {
+  if (g && sendEnd && !g.finished) { // a finished guide already sent its one session_end
     track({ type: "session_end", final_services: g.completed, plan_services: g.plan.services.map((s) => s.id) });
   }
   await S.remove(["guide", "tsession"]);
@@ -565,13 +569,14 @@ async function saveChoice(save) {
   g.save = save;
   if (save) {
     g.projectId = g.projectId || crypto.randomUUID();
-    await setGuide(g, { mirror: true });
-  } else {
-    await L.remove("guide");
     await setGuide(g);
-    status("Not saved. Your plan disappears when you close the browser.");
+    const remoteSaved = await saveRemote(g);
+    return { saved: true, local: true, remoteSaved, projectId: g.projectId };
   }
-  return { saved: save, projectId: g.projectId || undefined };
+  await L.remove("guide");
+  await setGuide(g);
+  status("Not saved. Your plan disappears when you close the browser.");
+  return { saved: false, local: false, remoteSaved: false };
 }
 
 // ---------------------------------------------------------------- verification polling
@@ -675,7 +680,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 
 async function handle(m, sender, kind) {
   switch (m.type) {
-    case "auth.signIn": return signIn();
+    case "auth.signIn": return signIn(m.signUp === true);
     case "auth.signOut": return signOut();
     case "auth.state": return authState();
     case "api.call": {

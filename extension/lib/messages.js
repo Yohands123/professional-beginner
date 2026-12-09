@@ -142,7 +142,8 @@ export const TYPES = {
     from: ["panel"],
     desc: "User agreed to save (plan + steps, no keys/data). Mirrors to local + PUT /projects/{id}.",
     payload: { save: "boolean" },
-    response: { saved: "boolean", projectId: "uuid?" },
+    response: { saved: "boolean", local: "boolean (kept in this browser)",
+                remoteSaved: "boolean (PUT /projects succeeded)", projectId: "uuid?" },
   },
   "guide.stop": {
     from: ["panel"],
@@ -305,6 +306,7 @@ const CHECKS = {
   "guide.keepAnyway": (m) => (typeof m.check === "string" && m.check.length <= 40 ? "" : "Bad check."),
   "guide.explain": (m) => ((m.question === undefined || (typeof m.question === "string" && m.question.length <= 500)) ? "" : "Question too long."),
   "guide.save": (m) => (typeof m.save === "boolean" ? "" : "Bad choice."),
+  "auth.signIn": (m) => (m.signUp === undefined || typeof m.signUp === "boolean" ? "" : "Bad sign-in option."),
   "page.visibility": (m) => (typeof m.hidden === "boolean" ? "" : "Bad visibility."),
   "overlay.targetFound": (m) => (typeof m.token === "string" && /^[a-z0-9]{8,40}$/.test(m.token) ? "" : "Bad token."),
   "telemetry.track": (m) => (isObj(m.event) && typeof m.event.type === "string" ? "" : "Bad event."),

@@ -131,7 +131,8 @@ class ProfessionalBeginnerStack(Stack):
         common_env = {"TABLE_NAME": table.table_name, "ANALYZER_MODEL_ID": analyzer_model_id,
                       "WRITER_MODEL_ID": writer_model_id, "SERVICE_ACCOUNT_ID": Aws.ACCOUNT_ID,
                       "FIREHOSE_NAME": stream.ref, "ALLOWED_ORIGIN": extension_origin,
-                      "GUARDRAIL_ID": guardrail.attr_guardrail_id, "GUARDRAIL_VERSION": guardrail_version.attr_version}
+                      "GUARDRAIL_ID": guardrail.attr_guardrail_id, "GUARDRAIL_VERSION": guardrail_version.attr_version,
+                      "USER_POOL_ID": pool.user_pool_id}
         code = lambda_.Code.from_asset("lambdas", exclude=["**/__pycache__", "tests"])
 
         # The ONE role allowed to assume users' read-only roles. Its fixed name lets the onboarding
@@ -166,6 +167,8 @@ class ProfessionalBeginnerStack(Stack):
         table.grant(connector_role, "dynamodb:GetItem", "dynamodb:UpdateItem")          # connect + verify
         table.grant(f_projects, "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:DeleteItem")
         table.grant(f_me, "dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:Query", "dynamodb:BatchWriteItem")
+        # "Delete all my data" also deletes the sign-in account (only in our pool).
+        f_me.add_to_role_policy(iam.PolicyStatement(actions=["cognito-idp:AdminDeleteUser"], resources=[pool.user_pool_arn]))
 
         # Bedrock: only the two configured models (an inference profile also needs its underlying model).
         def model_arns(model_id):
