@@ -6,7 +6,7 @@ from pb.telemetry import clean_batch, clean_event
 def event(**fields):
     return {
         "type": "plan_shown",
-        "schema_version": 1,
+        "schema_version": 2,
         "event_id": str(uuid.uuid4()),
         "session_id": str(uuid.uuid4()),
         **fields,

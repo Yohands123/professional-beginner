@@ -1,4 +1,5 @@
 import re
+import uuid
 from pathlib import Path
 
 from pb import telemetry
@@ -27,9 +28,13 @@ def test_dictionary_covers_sanitized_event_fields():
     fields = re.findall(r"^\| `([a-z_]+)` \|", DICTIONARY.read_text(encoding="utf-8"), re.MULTILINE)
     assert len(fields) == len(set(fields)), "The dictionary contains duplicate event fields"
     documented = set(fields)
+    session_id = str(uuid.uuid4())
     probes = [
         EventProbe({
             "type": kind,
+            "schema_version": 2,
+            "event_id": str(uuid.uuid4()),
+            "session_id": session_id,
             "mode": "beginner",
             "region": "ca-central-1",
             "service_id": "ec2",

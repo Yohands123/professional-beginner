@@ -4,7 +4,7 @@ Run the synthetic check locally with `python -m pip install scikit-learn` and `p
 
 ## When to train on usage data
 
-Wait for a few thousand completed, opt-in sessions and the C9 storage and deletion controls. The export expects `schema_version = 1`, unique event IDs and per-session IDs in `pb_events.events`. Expose the current DynamoDB suppression list to Athena as `pb_events.suppressed_installs` with an `install_id` string column. Verify that deletion requests appear in that relation before running an export. Keep the Athena result location private and encrypted.
+Wait for a few thousand completed, opt-in sessions and the C9 storage and deletion controls. The export expects `schema_version = 2`, unique event IDs and per-session IDs in `pb_events.events`. Expose the current DynamoDB suppression list to Athena as `pb_events.suppressed_installs` with an `install_id` string column. Verify that deletion requests appear in that relation before running an export. Keep the Athena result location private and encrypted.
 
 Run `training_data.sql` in Athena engine 3 and download the result as a CSV. It exports completed sessions with both a shown plan and a final service list. Sessions count as similar when their approved app tags and answer features match. Each group needs at least 20 distinct installs. The export contains JSON arrays and omits timestamps and IDs.
 

@@ -23,7 +23,7 @@ WITH
             row_number() OVER (PARTITION BY install_id, event_id ORDER BY ts DESC) AS retry
         FROM pb_events.events
         WHERE dt BETWEEN CAST(current_date - INTERVAL '364' DAY AS varchar) AND CAST(current_date AS varchar)
-          AND schema_version = 1
+          AND schema_version = 2
           AND event_id IS NOT NULL
           AND session_id IS NOT NULL
           AND install_id IS NOT NULL
