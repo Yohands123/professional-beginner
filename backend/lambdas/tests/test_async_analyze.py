@@ -553,3 +553,11 @@ def test_network_errors_become_repo_errors_or_placeholders():
             return b'{"tree": [{"path": "README.md", "type": "blob"}]}'
         raise urllib.error.HTTPError(url, 500, "err", {}, None)
     assert github.Repo("https://github.com/o/r", fetch=files_fail).read_file("README.md") == "[couldn't read this file]"
+
+
+def test_api_has_no_cors_config(template):
+    """API Gateway rejects chrome-extension:// as a CORS origin (the first deploy failed on it). The extension's
+    service worker doesn't need CORS (host_permissions), and without it web pages can't read responses."""
+    (api,) = [r["Properties"] for r in template["Resources"].values() if r["Type"] == "AWS::ApiGatewayV2::Api"]
+    assert "CorsConfiguration" not in api
+    assert "chrome-extension://" not in json.dumps(api)

@@ -304,10 +304,11 @@ class ProfessionalBeginnerStack(Stack):
                     targets=[targets.LambdaFunction(f_job_purge)])
 
         # ---------- API ----------
-        api = apigw.HttpApi(self, "Api", cors_preflight=apigw.CorsPreflightOptions(
-            allow_origins=[extension_origin], allow_headers=["authorization", "content-type"],
-            allow_methods=[apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST, apigw.CorsHttpMethod.PUT,
-                           apigw.CorsHttpMethod.DELETE], max_age=Duration.hours(1)))
+        # No CORS on purpose. API Gateway rejects chrome-extension:// origins, and the extension doesn't need
+        # CORS: its service worker makes every call, and Chrome exempts extension requests to hosts listed in
+        # manifest host_permissions (scripts/configure_extension.py adds exactly this API host). With no CORS
+        # config, web pages can't read our API's responses from a browser either.
+        api = apigw.HttpApi(self, "Api")
         jwt = authz.HttpJwtAuthorizer("Jwt", f"https://cognito-idp.{Aws.REGION}.amazonaws.com/{pool.user_pool_id}",
                                       jwt_audience=[client.user_pool_client_id])
 
