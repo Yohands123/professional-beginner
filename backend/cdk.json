@@ -1,12 +1,11 @@
 {
   "app": "python3 app.py",
   "context": {
-    "region": "ca-central-1",
-    "extension_id": "REPLACE_WITH_YOUR_EXTENSION_ID",
-    "auth_domain_prefix": "REPLACE-with-unique-name",
-    "analyzer_model_id": "REPLACE_WITH_BEDROCK_MODEL_OR_INFERENCE_PROFILE_ID",
-    "writer_model_id": "REPLACE_WITH_SMALLER_BEDROCK_MODEL_ID",
-    "alert_email": "REPLACE_WITH_YOUR_EMAIL",
+    "region": "us-east-2",
+    "extension_id": "inhmpidmmefbhcfdmihbielhddompncb",
+    "auth_domain_prefix": "pb-guide-c7u0hm",
+    "analyzer_model_id": "us.amazon.ergo-1.0",
+    "writer_model_id": "us.amazon.nova-micro-v1:0",
     "monthly_budget_usd": 20
   }
 }

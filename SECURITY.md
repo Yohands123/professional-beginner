@@ -31,6 +31,7 @@ Update this file whenever a feature changes what data moves where. If a feature 
 - Plan rules are enforced in code, not trusted to the model: `normalize_plan` caps sizes, drops unknown fields, keeps only catalog-defined params for guided services (values allow-listed; no `0.0.0.0/0`, `::/0` or `*`), and always appends the budget step last.
 - Guidance and verification come from the hand-written catalog and deterministic checks. The AI never decides whether a step passed.
 - Bedrock Guardrails on both models: prompt-attack filter (HIGH, input), harmful-content filters, AWS keys and passwords anonymised.
+  Only untrusted text is screened: wrapped segments go to Converse as `guardContent` (screening our own instructions caused false blocks). Repo files arrive as tool results, which can't carry `guardContent`, so each one goes through `ApplyGuardrail` before the model sees it: blocked files are withheld, and keys/passwords are masked.
 - Model output is rendered with `textContent` only.
 
 ### 2. Confused deputy on the read-only role

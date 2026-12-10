@@ -13,7 +13,8 @@ import urllib.error
 from .redact import redact
 
 REPO_RE = re.compile(r"^https://github\.com/([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100})/?$")
-MAX_FILE_BYTES = 20_000
+MAX_FILE_BYTES = 20_000      # one repo file shown to the model
+MAX_LISTING_BYTES = 3_000_000  # GitHub API JSON (repo info, recursive tree): paths only, never shown whole
 MAX_FILES_LISTED = 300
 
 # Files that reveal architecture without needing the whole codebase.
@@ -45,7 +46,8 @@ def parse_repo_url(url: str) -> tuple[str, str]:
 def _get(url: str, timeout: int = 8) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "ProfessionalBeginner", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:  # nosec: fixed github hosts only
-        return r.read(MAX_FILE_BYTES + 1)
+        # File contents are capped small; API listings (a tree is ~100 bytes per file) need more room to parse.
+        return r.read((MAX_LISTING_BYTES if url.startswith("https://api.github.com/") else MAX_FILE_BYTES) + 1)
 
 
 class Repo:
@@ -61,6 +63,8 @@ class Repo:
                 meta = json.loads(self._fetch(f"https://api.github.com/repos/{self.owner}/{self.name}"))
             except urllib.error.HTTPError as e:
                 raise RepoError("Repo not found or private. Describe the project in a prompt instead.") from e
+            except (urllib.error.URLError, TimeoutError, ValueError) as e:
+                raise RepoError("Couldn't reach GitHub just now. Try again, or describe the project instead.") from e
             if meta.get("private"):
                 raise RepoError("This repo is private. Describe the project in a prompt instead.")
             self._branch = meta.get("default_branch", "main")
@@ -68,8 +72,13 @@ class Repo:
 
     def list_files(self) -> list[str]:
         if self._paths is None:
-            tree = json.loads(self._fetch(
-                f"https://api.github.com/repos/{self.owner}/{self.name}/git/trees/{self.branch()}?recursive=1"))
+            branch = self.branch()  # its own RepoErrors (private, not found) pass through unchanged
+            try:
+                tree = json.loads(self._fetch(
+                    f"https://api.github.com/repos/{self.owner}/{self.name}/git/trees/{branch}?recursive=1"))
+            except (urllib.error.URLError, TimeoutError, ValueError) as e:  # incl. a listing over the size cap
+                raise RepoError("Couldn't list this repo's files (it may be very large). "
+                                "Describe the project instead.") from e
             self._paths = [t["path"] for t in tree.get("tree", []) if t.get("type") == "blob"][:5000]
         interesting = [p for p in self._paths if INTERESTING.search(p) and "node_modules/" not in p]
         return interesting[:MAX_FILES_LISTED]
@@ -79,7 +88,10 @@ class Repo:
             self.list_files()
         if path not in (self._paths or []):
             return "[file not in repo]"
-        raw = self._fetch(f"https://raw.githubusercontent.com/{self.owner}/{self.name}/{self.branch()}/{path}")
+        try:
+            raw = self._fetch(f"https://raw.githubusercontent.com/{self.owner}/{self.name}/{self.branch()}/{path}")
+        except (urllib.error.URLError, TimeoutError):
+            return "[couldn't read this file]"
         text = raw[:MAX_FILE_BYTES].decode("utf-8", errors="replace")
         if len(raw) > MAX_FILE_BYTES:
             text += "\n[truncated]"

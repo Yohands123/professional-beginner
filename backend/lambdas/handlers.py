@@ -65,12 +65,19 @@ def analyze(event, _ctx):
     region = _region(data.get("region"))
 
     description, found_desc = redact(str(data.get("description", ""))[:4000])
-    answers = {str(k)[:40]: str(v)[:40] for k, v in (data.get("answers") or {}).items()} if isinstance(data.get("answers"), dict) else {}
+    found = list(found_desc)
+    answers = {}
+    if isinstance(data.get("answers"), dict):
+        for k, v in list(data["answers"].items())[:12]:
+            (key, f1), (val, f2) = redact(str(k)[:40]), redact(str(v)[:40])
+            answers[key] = val
+            found += f1 + f2
+    prev, f3 = redact(str(data.get("previous_summary", ""))[:500])
+    found += f3
     repo = None
     if data.get("repo_url"):
         try:
-            repo = Repo(str(data["repo_url"]))
-            repo.branch()
+            repo = Repo(str(data["repo_url"]))  # URL checked locally; GitHub is only contacted by the worker
         except RepoError as e:
             raise HttpError(400, str(e))
 
@@ -80,8 +87,7 @@ def analyze(event, _ctx):
     if description:
         parts.append(wrap("user_description", description))
     if answers:
-        prev = data.get("previous_summary", "")
-        parts.append(f"Previous plan summary:\n{wrap('data', str(prev)[:500])}\n{wrap('user_answers', json.dumps(answers))}\n"
+        parts.append(f"Previous plan summary:\n{wrap('data', prev)}\n{wrap('user_answers', json.dumps(answers))}\n"
                      "Update the plan using these answers. Ask no question that's already answered.")
     if not repo and not description:
         raise HttpError(400, "Give a public GitHub link or describe your project.")
@@ -95,7 +101,7 @@ def analyze(event, _ctx):
     except Exception:
         store.delete_job(uid, job_id)
         raise HttpError(503, "The planner couldn't start. Try again in a minute.")
-    return {"job_id": job_id, "status": "running", "redacted": found_desc}
+    return {"job_id": job_id, "status": "running", "redacted": sorted(set(found))}
 
 
 def analyze_worker(event, _ctx):

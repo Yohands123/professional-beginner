@@ -358,6 +358,7 @@ class ProfessionalBeginnerStack(Stack):
 
         # ---------- outputs for the extension config ----------
         CfnOutput(self, "ApiUrl", value=api.api_endpoint)
+        CfnOutput(self, "UserPoolId", value=pool.user_pool_id)  # for inviting testers (admin-create-user)
         CfnOutput(self, "UserPoolClientId", value=client.user_pool_client_id)
         CfnOutput(self, "AuthDomain", value=f"{domain.domain_name}.auth.{Aws.REGION}.amazoncognito.com")
         CfnOutput(self, "ServiceAccountId", value=Aws.ACCOUNT_ID)
