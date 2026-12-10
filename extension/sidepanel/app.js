@@ -2,6 +2,7 @@
 // Screen contract: export function render(root, state, send)  (see lib/messages.js).
 
 import { send } from "../lib/messages.js";
+import { screenRoot } from "../lib/dom.js";
 
 const SCREENS = {
   signin: () => import("./screens/signin.js"),
@@ -54,7 +55,7 @@ async function render() {
     return;
   }
   if (seq !== renderSeq) return;
-  const root = document.createElement("section");
+  const root = screenRoot("section"); // drops null/undefined children: no "undefined" on screen
   root.className = `screen-${name}`;
   main.replaceChildren(root);
   try {

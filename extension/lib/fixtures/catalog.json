@@ -1,0 +1,709 @@
+{
+ "budget": {
+  "aws_handles": "tracking your spend",
+  "checks": [
+   {
+    "level": "required",
+    "name": "budget_exists",
+    "params": []
+   }
+  ],
+  "console": "https://us-east-1.console.aws.amazon.com/costmanagement/home#/budgets/create",
+  "defaults": {
+   "amount": 20
+  },
+  "pillar": "cost",
+  "substeps": [
+   {
+    "beginner": "Pick 'Monthly cost budget'. AWS emails you before you overspend.",
+    "id": "template",
+    "pro": "Template: Monthly cost budget.",
+    "target": {
+     "text": [
+      "Monthly cost budget",
+      "Zero spend budget"
+     ]
+    }
+   },
+   {
+    "beginner": "Set it to ${amount}. You can change it anytime.",
+    "fill": [
+     {
+      "field": {
+       "label": [
+        "Enter your budgeted amount ($)",
+        "Enter your budgeted amount"
+       ]
+      },
+      "kind": "text",
+      "value": "{amount}"
+     }
+    ],
+    "id": "amount",
+    "pro": "Amount: ${amount}.",
+    "target": {
+     "label": [
+      "Enter your budgeted amount"
+     ]
+    }
+   },
+   {
+    "beginner": "Click Create budget.",
+    "id": "create",
+    "pro": "Create.",
+    "target": {
+     "text": [
+      "Create budget"
+     ]
+    }
+   }
+  ],
+  "title": "Budget alarm",
+  "url_match": "costmanagement/home.*budgets",
+  "you_handle": "setting a limit you're comfortable with"
+ },
+ "cloudwatch_alarm": {
+  "aws_handles": "collecting the metrics",
+  "checks": [
+   {
+    "level": "required",
+    "name": "alarm_exists",
+    "params": [
+     "metric",
+     "namespace"
+    ]
+   }
+  ],
+  "console": "https://{region}.console.aws.amazon.com/cloudwatch/home?region={region}#alarmsV2:create",
+  "defaults": {
+   "instance_name": "web-server",
+   "metric": "CPUUtilization",
+   "namespace": "AWS/EC2"
+  },
+  "pillar": "operational",
+  "substeps": [
+   {
+    "beginner": "Pick EC2 \u2192 CPUUtilization for {instance_name}.",
+    "id": "metric",
+    "pro": "Metric: AWS/EC2 CPUUtilization, {instance_name}.",
+    "target": {
+     "text": [
+      "Select metric"
+     ]
+    }
+   },
+   {
+    "beginner": "Alert when CPU is above 80%. That usually means trouble or a traffic spike.",
+    "fill": [
+     {
+      "field": {
+       "label": [
+        "than\u2026",
+        "Define the threshold value"
+       ]
+      },
+      "kind": "text",
+      "value": "80"
+     }
+    ],
+    "id": "threshold",
+    "pro": "Threshold: > 80 for 2 datapoints.",
+    "target": {
+     "label": [
+      "than\u2026",
+      "Threshold"
+     ]
+    }
+   },
+   {
+    "beginner": "Send it to a new topic with your email. You'll get a confirm email from AWS.",
+    "id": "notify",
+    "pro": "SNS topic \u2192 your email.",
+    "target": {
+     "label": [
+      "Send a notification to"
+     ],
+     "text": [
+      "Create new topic"
+     ]
+    }
+   },
+   {
+    "beginner": "Click Create alarm.",
+    "id": "create",
+    "pro": "Create.",
+    "target": {
+     "text": [
+      "Create alarm"
+     ]
+    }
+   }
+  ],
+  "title": "CloudWatch alarms",
+  "url_match": "cloudwatch/home.*#alarmsV2",
+  "you_handle": "deciding what's worth an alert"
+ },
+ "ec2": {
+  "aws_handles": "the physical host and hypervisor",
+  "checks": [
+   {
+    "level": "required",
+    "name": "ec2_running",
+    "params": [
+     "name"
+    ]
+   },
+   {
+    "level": "required",
+    "name": "ec2_uses_sg",
+    "params": [
+     "name",
+     "sg_name"
+    ]
+   },
+   {
+    "level": "advice",
+    "name": "ec2_type_is",
+    "params": [
+     "name",
+     "instance_type"
+    ]
+   },
+   {
+    "level": "advice",
+    "name": "ec2_imdsv2",
+    "params": [
+     "name"
+    ]
+   }
+  ],
+  "console": "https://{region}.console.aws.amazon.com/ec2/home?region={region}#LaunchInstances:",
+  "defaults": {
+   "instance_type": "t3.micro",
+   "name": "web-server",
+   "sg_name": "web-sg",
+   "vpc_name": "pb-vpc"
+  },
+  "pillar": "cost",
+  "substeps": [
+   {
+    "beginner": "Name your server {name}.",
+    "fill": [
+     {
+      "field": {
+       "label": [
+        "Name"
+       ]
+      },
+      "kind": "text",
+      "value": "{name}"
+     }
+    ],
+    "id": "name",
+    "pro": "Name: {name}.",
+    "target": {
+     "label": [
+      "Name"
+     ]
+    }
+   },
+   {
+    "beginner": "Pick {instance_type}. It's small, cheap, and enough for your expected users.",
+    "fill": [
+     {
+      "field": {
+       "label": [
+        "Instance type"
+       ]
+      },
+      "kind": "select",
+      "value": "{instance_type}"
+     }
+    ],
+    "id": "type",
+    "pro": "Instance type: {instance_type}.",
+    "target": {
+     "label": [
+      "Instance type"
+     ]
+    }
+   },
+   {
+    "beginner": "Under Network settings, choose 'Select existing security group' and pick {sg_name}.",
+    "id": "network",
+    "pro": "Network: {vpc_name}, existing SG {sg_name}.",
+    "target": {
+     "label": [
+      "Network settings"
+     ],
+     "text": [
+      "Edit"
+     ]
+    }
+   },
+   {
+    "beginner": "Click Launch instance.",
+    "id": "launch",
+    "pro": "Launch.",
+    "target": {
+     "text": [
+      "Launch instance"
+     ]
+    }
+   }
+  ],
+  "title": "EC2 server",
+  "url_match": "ec2/home.*#(LaunchInstances|Instances)",
+  "you_handle": "OS patches, your app, and who can log in"
+ },
+ "rds": {
+  "aws_handles": "the database engine, patching and backups",
+  "checks": [
+   {
+    "level": "required",
+    "name": "rds_exists",
+    "params": [
+     "name",
+     "engine"
+    ]
+   },
+   {
+    "level": "required",
+    "name": "rds_not_public",
+    "params": [
+     "name"
+    ]
+   },
+   {
+    "level": "advice",
+    "name": "rds_encrypted",
+    "params": [
+     "name"
+    ]
+   },
+   {
+    "level": "advice",
+    "name": "rds_port_only_from_sg",
+    "params": [
+     "name",
+     "sg_name",
+     "port"
+    ]
+   }
+  ],
+  "console": "https://{region}.console.aws.amazon.com/rds/home?region={region}#launch-dbinstance:",
+  "defaults": {
+   "engine": "postgres",
+   "engine_label": "PostgreSQL",
+   "name": "app-db",
+   "port": 5432,
+   "sg_name": "web-sg"
+  },
+  "pillar": "reliability",
+  "substeps": [
+   {
+    "beginner": "Choose {engine_label}. Your code needs this kind of database.",
+    "fill": [
+     {
+      "field": {
+       "label": [
+        "Engine type",
+        "Engine options"
+       ]
+      },
+      "kind": "radio",
+      "value": "{engine_label}"
+     }
+    ],
+    "id": "engine",
+    "pro": "Engine: {engine_label}.",
+    "target": {
+     "text": [
+      "{engine_label}"
+     ]
+    }
+   },
+   {
+    "beginner": "Pick the smallest template so you don't pay for a big database.",
+    "fill": [
+     {
+      "field": {
+       "label": [
+        "Templates"
+       ]
+      },
+      "kind": "radio",
+      "value": "Free tier"
+     }
+    ],
+    "id": "template",
+    "pro": "Template: smallest available.",
+    "target": {
+     "text": [
+      "Free tier",
+      "Sandbox",
+      "Dev/Test"
+     ]
+    }
+   },
+   {
+    "beginner": "Let AWS keep the password in Secrets Manager. Never type it into this tool.",
+    "fill": [
+     {
+      "field": {
+       "label": [
+        "Manage master credentials in AWS Secrets Manager"
+       ]
+      },
+      "kind": "checkbox",
+      "value": "on"
+     }
+    ],
+    "id": "secret",
+    "pro": "Credentials: managed in Secrets Manager.",
+    "target": {
+     "label": [
+      "Credentials management",
+      "Manage master credentials in AWS Secrets Manager"
+     ]
+    }
+   },
+   {
+    "beginner": "Set Public access to No. Your database should only talk to your server.",
+    "fill": [
+     {
+      "field": {
+       "label": [
+        "Public access"
+       ]
+      },
+      "kind": "radio",
+      "value": "No"
+     }
+    ],
+    "id": "public",
+    "pro": "Public access: No.",
+    "target": {
+     "label": [
+      "Public access"
+     ]
+    }
+   },
+   {
+    "beginner": "Choose a security group that only allows your server ({sg_name}) in.",
+    "id": "sg",
+    "pro": "SG: allow {port}/tcp from {sg_name} only.",
+    "target": {
+     "label": [
+      "VPC security group"
+     ]
+    }
+   },
+   {
+    "beginner": "Click Create database. It takes a few minutes; the beaker waits with you.",
+    "id": "create",
+    "pro": "Create.",
+    "target": {
+     "text": [
+      "Create database"
+     ]
+    }
+   }
+  ],
+  "title": "RDS database",
+  "url_match": "rds/home.*#(launch-dbinstance|databases)",
+  "you_handle": "network access and who has the password"
+ },
+ "s3_bucket": {
+  "aws_handles": "durability of the files",
+  "checks": [
+   {
+    "level": "required",
+    "name": "s3_bucket_exists",
+    "params": [
+     "name"
+    ]
+   },
+   {
+    "level": "required",
+    "name": "s3_public_blocked",
+    "params": [
+     "name"
+    ]
+   }
+  ],
+  "console": "https://{region}.console.aws.amazon.com/s3/bucket/create?region={region}",
+  "defaults": {
+   "name": "app-uploads"
+  },
+  "pillar": "security",
+  "substeps": [
+   {
+    "beginner": "Bucket names are global. Try {name} plus something unique.",
+    "fill": [
+     {
+      "field": {
+       "label": [
+        "Bucket name"
+       ]
+      },
+      "kind": "text",
+      "value": "{name}"
+     }
+    ],
+    "id": "name",
+    "pro": "Name: {name}-<suffix>.",
+    "target": {
+     "label": [
+      "Bucket name"
+     ]
+    }
+   },
+   {
+    "beginner": "Keep 'Block all public access' ON. Files stay private unless your app shares them.",
+    "fill": [
+     {
+      "field": {
+       "label": [
+        "Block all public access"
+       ]
+      },
+      "kind": "checkbox",
+      "value": "on"
+     }
+    ],
+    "id": "block",
+    "pro": "Block Public Access: on.",
+    "target": {
+     "label": [
+      "Block all public access"
+     ]
+    }
+   },
+   {
+    "beginner": "Click Create bucket.",
+    "id": "create",
+    "pro": "Create.",
+    "target": {
+     "text": [
+      "Create bucket"
+     ]
+    }
+   }
+  ],
+  "title": "S3 bucket",
+  "url_match": "s3/bucket/create|s3/buckets",
+  "you_handle": "who can read them"
+ },
+ "security_group": {
+  "aws_handles": "running the firewall",
+  "checks": [
+   {
+    "level": "required",
+    "name": "sg_exists",
+    "params": [
+     "name"
+    ]
+   },
+   {
+    "level": "advice",
+    "name": "sg_ssh_not_open_to_world",
+    "params": [
+     "name"
+    ]
+   },
+   {
+    "level": "advice",
+    "name": "sg_allows_port_from_anywhere",
+    "params": [
+     "name",
+     "web_port"
+    ]
+   }
+  ],
+  "console": "https://{region}.console.aws.amazon.com/ec2/home?region={region}#CreateSecurityGroup:",
+  "defaults": {
+   "name": "web-sg",
+   "vpc_name": "pb-vpc",
+   "web_port": 443
+  },
+  "pillar": "security",
+  "substeps": [
+   {
+    "beginner": "Name it {name}. A security group is a firewall for your server.",
+    "fill": [
+     {
+      "field": {
+       "label": [
+        "Security group name"
+       ]
+      },
+      "kind": "text",
+      "value": "{name}"
+     },
+     {
+      "field": {
+       "label": [
+        "Description"
+       ]
+      },
+      "kind": "text",
+      "value": "Web traffic for {name}"
+     }
+    ],
+    "id": "name",
+    "pro": "Name: {name}, VPC: {vpc_name}.",
+    "target": {
+     "label": [
+      "Security group name"
+     ]
+    }
+   },
+   {
+    "beginner": "Add a rule: HTTPS, source Anywhere. That lets visitors reach your site.",
+    "id": "https",
+    "pro": "Inbound: 443/tcp from 0.0.0.0/0.",
+    "target": {
+     "text": [
+      "Add rule"
+     ]
+    }
+   },
+   {
+    "beginner": "If you add SSH, set its source to My IP. Otherwise anyone on the internet can try to log in.",
+    "id": "ssh",
+    "pro": "22/tcp: My IP (/32) only, or skip SSH and use Session Manager.",
+    "target": {
+     "label": [
+      "Source"
+     ]
+    }
+   },
+   {
+    "beginner": "Click Create security group.",
+    "id": "create",
+    "pro": "Create.",
+    "target": {
+     "text": [
+      "Create security group"
+     ]
+    }
+   }
+  ],
+  "title": "Security groups",
+  "url_match": "ec2/home.*#(CreateSecurityGroup|SecurityGroups)",
+  "you_handle": "who is allowed through it"
+ },
+ "vpc": {
+  "aws_handles": "the network hardware",
+  "checks": [
+   {
+    "level": "required",
+    "name": "vpc_exists",
+    "params": [
+     "name"
+    ]
+   },
+   {
+    "level": "required",
+    "name": "subnets_in_two_azs",
+    "params": [
+     "name"
+    ]
+   },
+   {
+    "level": "advice",
+    "name": "no_nat_gateway",
+    "params": [
+     "name"
+    ]
+   }
+  ],
+  "console": "https://{region}.console.aws.amazon.com/vpcconsole/home?region={region}#CreateVpc:",
+  "defaults": {
+   "name": "pb-vpc"
+  },
+  "pillar": "security",
+  "substeps": [
+   {
+    "beginner": "Pick 'VPC and more'. It builds the network, public and private subnets for you in one go.",
+    "fill": [
+     {
+      "field": {
+       "label": [
+        "Resources to create"
+       ]
+      },
+      "kind": "radio",
+      "value": "VPC and more"
+     }
+    ],
+    "id": "vpc_and_more",
+    "pro": "Choose 'VPC and more' (VPC + subnets + route tables).",
+    "target": {
+     "text": [
+      "VPC and more"
+     ]
+    }
+   },
+   {
+    "beginner": "Name it {name} so you can find it later.",
+    "fill": [
+     {
+      "field": {
+       "label": [
+        "Name tag auto-generation",
+        "Auto-generate"
+       ]
+      },
+      "kind": "text",
+      "value": "{name}"
+     }
+    ],
+    "id": "name",
+    "pro": "Name tag: {name}.",
+    "target": {
+     "label": [
+      "Name tag auto-generation",
+      "Auto-generate"
+     ]
+    }
+   },
+   {
+    "beginner": "Set NAT gateways to None. A NAT gateway costs about $35/month even when idle.",
+    "fill": [
+     {
+      "field": {
+       "label": [
+        "NAT gateways ($)",
+        "NAT gateways"
+       ]
+      },
+      "kind": "radio",
+      "value": "None"
+     }
+    ],
+    "id": "nat",
+    "pro": "NAT gateways: None (cost).",
+    "target": {
+     "label": [
+      "NAT gateways"
+     ]
+    }
+   },
+   {
+    "beginner": "Click Create VPC. I'll check it the moment it exists.",
+    "id": "create",
+    "pro": "Create VPC.",
+    "target": {
+     "text": [
+      "Create VPC"
+     ]
+    }
+   }
+  ],
+  "title": "VPC + subnets",
+  "url_match": "vpcconsole/home.*#(CreateVpc|vpcs)",
+  "you_handle": "which subnets are public or private"
+ }
+}

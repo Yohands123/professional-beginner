@@ -21,6 +21,17 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+// The element each screen renders into. Like h(), it skips null/undefined/false children, so
+// `cond && h(...)` can never show up as the text "undefined" or "null" (the native append would print it).
+export function screenRoot(tag = "section") {
+  const el = document.createElement(tag);
+  for (const name of ["append", "prepend", "replaceChildren"]) {
+    const native = el[name];
+    el[name] = (...nodes) => native.apply(el, nodes.flat().filter((n) => n !== undefined && n !== null && n !== false));
+  }
+  return el;
+}
+
 export const button = (label, onclick, cls = "") => h("button", { type: "button", class: cls, onclick }, label);
 
 // Small pixel label (Press Start 2P), used for headings and badges.

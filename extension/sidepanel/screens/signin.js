@@ -19,7 +19,7 @@ export function render(root, state, send) {
     signInButton);
   root.append(
     h("h1", {}, "ProfessionalBeginner"),
-    state.accountNotice && h("p", { role: "status" }, state.accountNotice),
+    state.accountNotice ? h("p", { role: "status" }, state.accountNotice) : null,
   );
   if (state.usageDeletionPending) {
     const retry = button("Retry usage-data deletion", () => busy(retry, root, async () => {
