@@ -83,16 +83,17 @@ Self-service sign-up is turned off because AI requests are billed to the deploym
 
 ### Invite a tester
 
-From the repository root, read `UserPoolId` and `Region` from the `ProfessionalBeginner` entry in `outputs.json`. Replace the sample username and email with the tester's unique username and verified contact address. Cognito generates the temporary password and sends the invitation directly. The tester opens the extension, chooses **Sign in**, and sets their own password at first sign-in. [Cognito administrator-created users](https://docs.aws.amazon.com/cognito/latest/developerguide/how-to-create-user-accounts.html)
+From the repository root, read `UserPoolId` and `Region` from the `ProfessionalBeginner` entry in `outputs.json`. If the output omits the pool ID, use the ID shown under **Amazon Cognito → User pools** for this deployment. Replace the sample email with an address you have verified belongs to the tester. Cognito generates the temporary password and sends the invitation directly. The tester opens the extension, signs in with their email, and sets their own password at first sign-in. [Cognito administrator-created users](https://docs.aws.amazon.com/cognito/latest/developerguide/how-to-create-user-accounts.html)
 
 ```powershell
 $stackOutputs = (Get-Content -Raw ./outputs.json | ConvertFrom-Json).ProfessionalBeginner
 $poolId = $stackOutputs.UserPoolId
+if (-not $poolId) { $poolId = Read-Host 'User pool ID from the Cognito console' }
 $region = $stackOutputs.Region
-$testerUsername = 'demo-tester'
 $testerEmail = 'tester@example.com'
-aws cognito-idp admin-create-user --user-pool-id $poolId --username $testerUsername `
-  --user-attributes "Name=email,Value=$testerEmail" --desired-delivery-mediums EMAIL `
+$testerUsername = aws cognito-idp admin-create-user --user-pool-id $poolId --username $testerEmail `
+  --user-attributes "Name=email,Value=$testerEmail" "Name=email_verified,Value=true" `
+  --desired-delivery-mediums EMAIL `
   --profile pb --region $region --query 'User.Username' --output text
 ```
 
