@@ -1,18 +1,20 @@
 # ProfessionalBeginner
 
-ProfessionalBeginner is a Chrome extension that guides you through AWS setup and verifies resource settings using a read-only role. This guide sets up the extension and its AWS backend. Complete the repository's C8 security hardening before deploying.
+ProfessionalBeginner is a Chrome extension that guides you through AWS setup and verifies resource settings using a read-only role. This guide sets up the extension and its AWS backend.
 
 ## 1. Create an AWS account
 
-Choose the **Free plan** if this is a new AWS account. Keep the account outside AWS Organizations, which would switch the account to the Paid plan. Set up MFA on the root account, then use a separate, MFA-protected IAM administrator for the setup. Confirm that your plan offers the services used by the stack, including Bedrock, before proceeding. [AWS account plans](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html) · [AWS root user security](https://docs.aws.amazon.com/IAM/latest/UserGuide/root-user-best-practices.html)
+Choose **Sign up for AWS (new)** and select the **Free plan** if eligible. Use **US East (Ohio), `us-east-2`** for your AWS project. After signing in, open **Profile → Manage profile → Security** and turn on multi-factor authentication (MFA). Use this MFA-protected profile for the rest of the setup. [New AWS sign-up](https://docs.aws.amazon.com/accounts/latest/reference/sign-in-new.html) · [AWS Settings and MFA](https://docs.aws.amazon.com/accounts/latest/reference/use-aws-settings.html)
 
 ## 2. Set up Amazon Bedrock
 
-In the AWS Console, switch to your deployment region. The repository defaults to `ca-central-1`. In **Amazon Bedrock → Model catalog**, choose a Claude model that supports Converse tool use for the planner and a smaller Claude model for short explanations. Copy each model ID or the inference profile ID the catalog requires for invocation from your region. Complete the Anthropic use-case form and any model access prerequisites shown in the catalog. Keep Bedrock model invocation logging disabled in the deployment region. [Model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html) · [Model IDs](https://docs.aws.amazon.com/bedrock/latest/userguide/foundation-models-reference.html) · [Invocation logging](https://docs.aws.amazon.com/bedrock/latest/userguide/model-invocation-logging.html)
+In the AWS Console in **US East (Ohio)**, open **Amazon Bedrock → Model catalog**. This guide defaults to **Amazon Ergo 1.0** for planning and explanations. The foundation model ID is `amazon.ergo-1.0` and the US Geo inference profile ID to put in `backend/cdk.json` is `us.amazon.ergo-1.0`. [Amazon Ergo 1.0 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html)
+
+New Free plan accounts may see **“not available for this account”** on an Anthropic model. Use the Ergo default in that case. If you choose an Anthropic model that requires the one-time use-case form, submit it through the model catalog. To switch models, change the relevant `analyzer_model_id` or `writer_model_id` in `backend/cdk.json` to an available Converse model or inference profile and redeploy the backend. Keep Bedrock model invocation logging disabled. [Bedrock model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html) · [Invocation logging](https://docs.aws.amazon.com/bedrock/latest/userguide/model-invocation-logging.html)
 
 ## 3. Install the developer tools
 
-Install Node.js 22 or newer, Python 3.12, and the current AWS CLI v2. In PowerShell at the repository root, install the CDK CLI and create a Python virtual environment.
+Install Node.js 22 or newer, Python 3.12, and AWS CLI **2.32.0 or newer**. In PowerShell at the repository root, install the CDK CLI and create a Python virtual environment.
 
 ```powershell
 npm install -g aws-cdk
@@ -23,11 +25,11 @@ cdk --version
 
 Install Gitleaks with `winget install --exact --id Gitleaks.Gitleaks` on Windows or `brew install gitleaks` on macOS. Enable the repository's pre-commit secret scan with `git config core.hooksPath .githooks`. [Gitleaks installation](https://github.com/gitleaks/gitleaks#installing)
 
-Use a named AWS CLI profile for your MFA-protected IAM administrator. Grant that administrator the AWS-managed `SignInLocalDevelopmentAccess` permission for browser-based CLI sign-in. Replace the region below if you chose a different one. Select your IAM administrator when the browser opens. The CLI keeps the temporary session on your developer machine. The extension uses Cognito and the separate read-only role. [AWS CLI installation](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) · [Browser-based CLI sign-in](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html) · [CDK setup](https://docs.aws.amazon.com/cdk/v2/guide/getting-started.html)
+Use the named profile `pb`. Choose your AWS project and complete MFA when the browser opens. The CLI keeps the temporary session on your developer machine. The extension uses Cognito and the separate read-only role. [AWS CLI installation](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) · [Browser-based CLI sign-in](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html) · [CDK setup](https://docs.aws.amazon.com/cdk/v2/guide/getting-started.html)
 
 ```powershell
-aws configure set region ca-central-1 --profile pb-dev
-aws login --profile pb-dev
+aws login --profile pb
+aws configure set region us-east-2 --profile pb
 ```
 
 ## 4. Load the unpacked extension
@@ -39,10 +41,10 @@ In [backend/cdk.json](backend/cdk.json), fill in these context values before dep
 | Context setting | Value |
 | --- | --- |
 | `extension_id` | The ID from Chrome. CDK uses it for the sign-in redirect and the API's allowed origin. |
-| `region` | The region you configured for the AWS CLI and Bedrock. |
+| `region` | `us-east-2`, the region you configured for the AWS CLI and Bedrock. |
 | `auth_domain_prefix` | An available lowercase Cognito domain prefix. |
-| `analyzer_model_id` | The planner model or inference profile ID. |
-| `writer_model_id` | The smaller model or inference profile ID. |
+| `analyzer_model_id` | `us.amazon.ergo-1.0` for planning. |
+| `writer_model_id` | `us.amazon.ergo-1.0` for explanations. |
 | `alert_email` | The address that receives AWS budget alerts. |
 | `monthly_budget_usd` | Your alert budget in USD. The default is 20. |
 
@@ -52,9 +54,9 @@ Bootstrap once per AWS account and region. Review the CDK changes and confirm th
 
 ```powershell
 cd backend
-cdk bootstrap --profile pb-dev --app '..\.venv\Scripts\python.exe app.py'
-cdk diff --profile pb-dev --app '..\.venv\Scripts\python.exe app.py'
-cdk deploy --profile pb-dev --app '..\.venv\Scripts\python.exe app.py' --outputs-file ../outputs.json
+cdk bootstrap --profile pb --app '..\.venv\Scripts\python.exe app.py'
+cdk diff --profile pb --app '..\.venv\Scripts\python.exe app.py'
+cdk deploy --profile pb --app '..\.venv\Scripts\python.exe app.py' --outputs-file ../outputs.json
 cd ..
 ```
 
@@ -82,14 +84,14 @@ python scripts/configure_extension.py outputs.json
 
    ```powershell
    cd backend
-   cdk destroy --profile pb-dev --app '..\.venv\Scripts\python.exe app.py'
+   cdk destroy --profile pb --app '..\.venv\Scripts\python.exe app.py'
    cd ..
    ```
 
 3. CDK retains the usage events bucket. Find its name under `EventsBucket` in `outputs.json`. After confirming the name and account, use **Empty** and then **Delete** in the S3 console to permanently remove the bucket and its stored events. [Deleting an S3 bucket](https://docs.aws.amazon.com/AmazonS3/latest/userguide/delete-bucket.html)
 4. After deleting the events bucket, open **KMS → Customer managed keys** in the same region. Find the retained key with the description **ProfessionalBeginner anonymous usage events**. Confirm the key belongs to this deployment and is unused elsewhere, then choose **Schedule key deletion**. [AWS KMS key deletion](https://docs.aws.amazon.com/kms/latest/developerguide/deleting-keys.html)
 5. Review any remaining bootstrap resources or retained resources in CloudFormation. Remove the `CDKToolkit` stack and its retained assets only if no other CDK apps use them. Review services created separately during a guide for continued charges.
-6. Remove ProfessionalBeginner from `chrome://extensions` and sign out of your developer AWS CLI profile with `aws logout --profile pb-dev`.
+6. Remove ProfessionalBeginner from `chrome://extensions` and sign out of your developer AWS CLI profile with `aws logout --profile pb`.
 
 ## What it costs
 
