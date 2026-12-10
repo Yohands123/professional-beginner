@@ -561,3 +561,28 @@ def test_api_has_no_cors_config(template):
     (api,) = [r["Properties"] for r in template["Resources"].values() if r["Type"] == "AWS::ApiGatewayV2::Api"]
     assert "CorsConfiguration" not in api
     assert "chrome-extension://" not in json.dumps(api)
+
+
+# ---------------- CORS preflight: only the extension's exact origin ----------------
+
+def test_preflight_answers_only_the_extension_origin(monkeypatch):
+    ext = "chrome-extension://" + "a" * 32
+    monkeypatch.setenv("ALLOWED_ORIGIN", ext)
+    ok = handlers.preflight({"headers": {"Origin": ext, "Access-Control-Request-Method": "GET"}}, None)
+    assert ok["statusCode"] == 204 and ok["headers"]["access-control-allow-origin"] == ext
+    assert "authorization" in ok["headers"]["access-control-allow-headers"]
+    for origin in ("https://evil.example", "chrome-extension://" + "b" * 32, "null", None):
+        r = handlers.preflight({"headers": {"origin": origin} if origin else {}}, None)
+        assert r["statusCode"] == 403 and not any(k.startswith("access-control") for k in r["headers"])
+    monkeypatch.setenv("ALLOWED_ORIGIN", "")
+    assert handlers.preflight({"headers": {"origin": ""}}, None)["statusCode"] == 403
+
+
+def test_preflight_route_is_unauthenticated_options_with_no_permissions(template):
+    routes = {r["Properties"]["RouteKey"]: r["Properties"] for r in template["Resources"].values()
+              if r["Type"] == "AWS::ApiGatewayV2::Route"}
+    assert routes["OPTIONS /{proxy+}"].get("AuthorizationType", "NONE") == "NONE"
+    assert all(k.startswith("OPTIONS ") or v.get("AuthorizationType") == "JWT"
+               for k, v in routes.items() if k not in ("POST /events", "DELETE /events/{install_id}", "GET /catalog"))
+    _, fn = _fn(template, "handlers.preflight")
+    assert _actions(template, fn) == set()  # logs only (managed basic-execution policy)

@@ -304,10 +304,9 @@ class ProfessionalBeginnerStack(Stack):
                     targets=[targets.LambdaFunction(f_job_purge)])
 
         # ---------- API ----------
-        # No CORS on purpose. API Gateway rejects chrome-extension:// origins, and the extension doesn't need
-        # CORS: its service worker makes every call, and Chrome exempts extension requests to hosts listed in
-        # manifest host_permissions (scripts/configure_extension.py adds exactly this API host). With no CORS
-        # config, web pages can't read our API's responses from a browser either.
+        # No API Gateway CORS config: it rejects chrome-extension:// origins. Preflights (OPTIONS) go to the
+        # tiny `preflight` Lambda instead, which answers only the exact extension origin; web pages get 403.
+        # (Chrome may still preflight the service worker's calls, e.g. before host_permissions are granted.)
         api = apigw.HttpApi(self, "Api")
         jwt = authz.HttpJwtAuthorizer("Jwt", f"https://cognito-idp.{Aws.REGION}.amazonaws.com/{pool.user_pool_id}",
                                       jwt_audience=[client.user_pool_client_id])
@@ -332,6 +331,8 @@ class ProfessionalBeginnerStack(Stack):
         route("/events", [M.POST], f_events, auth=False)
         route("/events/{install_id}", [M.DELETE], f_events_delete, auth=False)
         route("/catalog", [M.GET], f_catalog, auth=False)
+        f_preflight = fn("Preflight", "preflight", memory=128, timeout=3)  # no table/model permissions at all
+        route("/{proxy+}", [M.OPTIONS], f_preflight, auth=False)
 
         stage = api.default_stage.node.default_child
         stage.default_route_settings = apigw.CfnStage.RouteSettingsProperty(
@@ -341,6 +342,7 @@ class ProfessionalBeginnerStack(Stack):
             "POST /events": {"ThrottlingBurstLimit": 10, "ThrottlingRateLimit": 5},
             "DELETE /events/{install_id}": {"ThrottlingBurstLimit": 2, "ThrottlingRateLimit": 1},
             "GET /catalog": {"ThrottlingBurstLimit": 10, "ThrottlingRateLimit": 5},
+            "OPTIONS /{proxy+}": {"ThrottlingBurstLimit": 20, "ThrottlingRateLimit": 10},
         }
         for r in all_routes:  # per-route settings need the routes to exist first
             stage.node.add_dependency(r)

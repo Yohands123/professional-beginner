@@ -48,6 +48,7 @@ Update this file whenever a feature changes what data moves where. If a feature 
 - The refresh token is stored in `chrome.storage.local` so users stay signed in; Settings says so. Sign-out revokes it at Cognito and deletes it; "Delete my data" signs out too.
 - The API proxy only calls an allow-listed set of method + path pairs (`API_ROUTES` in `lib/messages.js`). Content scripts can never call it.
 - API: JWT authorizer, throttling (10 rps, burst 20), per-user daily limits on analyze/explain/verify.
+- CORS: API Gateway's CORS can't name a `chrome-extension://` origin, so `OPTIONS` preflights go to a tiny `preflight` Lambda (no permissions). It allows only the exact extension origin; web pages get 403 and no CORS headers, so they can't call the API from a browser.
 - Job reads are owner-only by construction: the DynamoDB key is built from the caller's JWT `sub` plus a UUID v4 job ID, so another user's ID simply isn't found.
 - Sign-up is invite only (`self_sign_up_enabled=False`): every user's model usage is billed to our account, so testers are added by hand with `admin-create-user`.
 

@@ -364,3 +364,22 @@ def job_purge(_event, _ctx):
 @handler_wrapper
 def catalog(event, _ctx):
     return {"catalog": public_catalog()}
+
+
+# ---------------- CORS preflight (OPTIONS) for the extension only ----------------
+# API Gateway's built-in CORS rejects chrome-extension:// origins, so preflights are answered here:
+# only the exact extension origin gets CORS headers. Any other origin (web pages) gets 403 and no
+# CORS headers, so browsers keep refusing it. No auth, no body, no logging.
+
+def preflight(event, _ctx):
+    headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+    allowed = os.environ.get("ALLOWED_ORIGIN", "")
+    if not allowed or headers.get("origin") != allowed:
+        return {"statusCode": 403, "headers": {"vary": "origin", "cache-control": "no-store"}, "body": ""}
+    return {"statusCode": 204, "body": "", "headers": {
+        "access-control-allow-origin": allowed,
+        "access-control-allow-methods": "GET, POST, PUT, DELETE",
+        "access-control-allow-headers": "authorization, content-type",
+        "access-control-max-age": "3600",
+        "vary": "origin",
+    }}
