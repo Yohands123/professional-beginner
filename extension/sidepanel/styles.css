@@ -126,3 +126,5 @@ ul.list { padding-left: 18px; margin: 4px 0 10px; font-size: 13px; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+[hidden] { display: none !important; }

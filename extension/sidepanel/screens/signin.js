@@ -1,11 +1,11 @@
 import { button, busy, h } from "../../lib/dom.js";
 
 export function render(root, state, send) {
-  async function signIn(clicked, signUp) {
+  async function signIn(clicked) {
     actions.disabled = true;
     try {
       await busy(clicked, root, async () => {
-        const auth = await send("auth.signIn", { signUp });
+        const auth = await send("auth.signIn", {});
         if (!auth?.signedIn) throw new Error("Sign-in didn’t finish. Try again.");
       });
     } finally {
@@ -13,10 +13,10 @@ export function render(root, state, send) {
     }
   }
 
-  const signInButton = button("Sign in", () => signIn(signInButton, false), "primary");
-  const createButton = button("Create account", () => signIn(createButton, true));
+  // Invite only: self sign-up is off, so there is no Create account button.
+  const signInButton = button("Sign in", () => signIn(signInButton), "primary");
   const actions = h("fieldset", { class: "row", style: "border:0;padding:0", "aria-label": "Account" },
-    signInButton, createButton);
+    signInButton);
   root.append(
     h("h1", {}, "ProfessionalBeginner"),
     state.accountNotice && h("p", { role: "status" }, state.accountNotice),
@@ -35,6 +35,7 @@ export function render(root, state, send) {
     root.append(h("p", { role: "status" }, "Your usage-data deletion request failed."), retry);
   }
   root.append(
+    h("p", { class: "notice" }, "Invite only. Use the email and temporary password from your invite; you'll pick your own password the first time."),
     h("p", { class: "muted" }, "This browser keeps your sign-in session. Plans and progress are saved only when you choose Save."),
     actions,
   );

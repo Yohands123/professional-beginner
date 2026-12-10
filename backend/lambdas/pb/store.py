@@ -3,10 +3,12 @@
 pk = USER#<sub>
   sk = PROFILE              mode, telemetry consent, connection (role ARN + external id)
   sk = PROJECT#<id>         saved plan + completed steps (only when the user chose Save)
+  sk = JOB#<uuid>           a planning job: status + finished plan, TTL 24 h
 pk = USAGE#<sub>#<date>     request counter with TTL
 
 Nothing secret is ever stored: no keys, no passwords, no repo contents.
 """
+import json
 import os
 import time
 from datetime import datetime, timedelta, timezone
@@ -70,6 +72,62 @@ def delete_everything(uid: str) -> int:
         for k in keys:
             b.delete_item(Key=k)
     return len(items)
+
+
+# ---------------- planning jobs (POST /analyze is async) ----------------
+# sk = JOB#<uuid> under the owner's pk, so only the owner can read it (the key comes from their JWT).
+# Holds status/stage and, when done, the normalized plan. Never the description or repo files.
+# TTL deletes it after 24 h; get_job also hides expired items because TTL deletion can lag.
+
+JOB_TTL_SECONDS = 24 * 3600
+
+
+def _job_key(uid: str, job_id: str) -> dict:
+    return {"pk": f"USER#{uid}", "sk": f"JOB#{job_id}"}
+
+
+def create_job(uid: str, job_id: str) -> None:
+    now = int(time.time())
+    table().put_item(Item={**_job_key(uid, job_id), "status": "running", "stage": "queued",
+                           "created_at": now, "ttl": now + JOB_TTL_SECONDS},
+                     ConditionExpression="attribute_not_exists(pk)")
+
+
+def get_job(uid: str, job_id: str) -> dict | None:
+    item = table().get_item(Key=_job_key(uid, job_id)).get("Item")
+    if not item or int(item.get("ttl", 0)) <= time.time():
+        return None
+    return item
+
+
+def _update_running_job(uid: str, job_id: str, fields: dict) -> bool:
+    """Only a job that still exists and is still running can change. False = cancelled, expired or gone."""
+    names = {"#status": "status", **{f"#{k}": k for k in fields}}
+    values = {":running": "running", **{f":{k}": v for k, v in fields.items()}}
+    try:
+        table().update_item(Key=_job_key(uid, job_id),
+                            UpdateExpression="SET " + ", ".join(f"#{k} = :{k}" for k in fields),
+                            ConditionExpression="attribute_exists(pk) AND #status = :running",
+                            ExpressionAttributeNames=names, ExpressionAttributeValues=values)
+        return True
+    except table().meta.client.exceptions.ConditionalCheckFailedException:
+        return False
+
+
+def set_job_stage(uid: str, job_id: str, stage: str) -> bool:
+    return _update_running_job(uid, job_id, {"stage": stage})
+
+
+def finish_job(uid: str, job_id: str, plan: dict | None = None, error: str | None = None) -> bool:
+    if plan is not None:
+        return _update_running_job(uid, job_id, {"status": "done", "stage": "done",
+                                                 "plan": json.dumps(plan, separators=(",", ":"))})
+    return _update_running_job(uid, job_id, {"status": "failed", "stage": "failed",
+                                             "error": str(error or "Something went wrong. Try again.")[:200]})
+
+
+def delete_job(uid: str, job_id: str) -> None:
+    table().delete_item(Key=_job_key(uid, job_id))
 
 
 _suppressed = None

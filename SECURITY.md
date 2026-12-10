@@ -9,13 +9,15 @@ Update this file whenever a feature changes what data moves where. If a feature 
 | The user's AWS account | User's account; we hold only a role ARN + external ID | Anyone who can act in it can run up bills or read data |
 | Sign-in tokens | Access token: `chrome.storage.session` (1 h). Refresh token: `chrome.storage.local` (30 days; the user is told in Settings) | Token theft = acting as the user against our API |
 | Plans and progress | DynamoDB (only if the user chose Save); `chrome.storage.session`, plus a local mirror only if saved | Reveals what someone is building |
-| Repo contents and descriptions | Passed to Bedrock in memory only; never stored or logged | May contain secrets or private details |
+| Planning jobs | DynamoDB `JOB#<uuid>` under the user's own key: status, stage and the finished plan. Deleted by TTL after 24 h (hidden at 24 h even if TTL lags), on Cancel, or with "Delete my data". The panel tells the user | Reveals what someone is building |
+| Repo contents and descriptions | Redacted, then passed to the worker in the async Lambda invoke payload and to Bedrock in memory; never written to DynamoDB, S3 or logs | May contain secrets or private details |
 | Anonymous usage events | Firehose → S3 (SSE-KMS) → Glue/Athena, opt-in only | Re-identification risk if fields leak identity |
 | Our own AWS account | Root locked with MFA; deploy with a non-root MFA user; CloudTrail on | Holds the backend, Bedrock access and the event data |
 
 ## Data flows
 
 1. Side panel → service worker → HTTPS API (JWT, throttled) → Lambda → Bedrock / DynamoDB.
+   Planning is async: `POST /analyze` validates, redacts, counts the daily limit, writes a `running` job and invokes the `AnalyzeWorker` Lambda (async, no retries, 5 min). The worker is not on the API; only the Analyze function may invoke it. The panel polls `GET /analyze/{job_id}` every 3 s; `DELETE` cancels, and the worker stops before its next model call.
 2. Verify: Lambda (`ProfessionalBeginnerConnector` role) → `sts:AssumeRole` with external ID → user's `ProfessionalBeginnerReadOnly` role → `Describe*` / `cloudtrail:LookupEvents`.
 3. Telemetry (opt-in): service worker → `POST /events` (no auth, random install UUID) → allow-list sanitizer → Firehose → S3.
 4. Content script ↔ service worker: step text in, button clicks and "target found" out. No page data, no input values.
@@ -45,6 +47,8 @@ Update this file whenever a feature changes what data moves where. If a feature 
 - The refresh token is stored in `chrome.storage.local` so users stay signed in; Settings says so. Sign-out revokes it at Cognito and deletes it; "Delete my data" signs out too.
 - The API proxy only calls an allow-listed set of method + path pairs (`API_ROUTES` in `lib/messages.js`). Content scripts can never call it.
 - API: JWT authorizer, throttling (10 rps, burst 20), per-user daily limits on analyze/explain/verify.
+- Job reads are owner-only by construction: the DynamoDB key is built from the caller's JWT `sub` plus a UUID v4 job ID, so another user's ID simply isn't found.
+- Sign-up is invite only (`self_sign_up_enabled=False`): every user's model usage is billed to our account, so testers are added by hand with `admin-create-user`.
 
 ### 4. Malicious page content in the console
 *Threat:* a compromised or spoofed page tries to drive the extension or read data through it.
@@ -74,7 +78,8 @@ Update this file whenever a feature changes what data moves where. If a feature 
 - `.githooks/pre-commit` runs `gitleaks` on staged changes (or a built-in pattern scan if gitleaks is missing). Enable with `git config core.hooksPath .githooks`.
 
 ### 8. Over-privileged backend
-- Each Lambda has only the DynamoDB actions it uses, Bedrock `InvokeModel` on the two configured models only, and `ApplyGuardrail` on our guardrail only. `pricing:GetProducts` uses `*` because that API has no resource-level permissions.
+- Each Lambda has only the DynamoDB actions it uses, Bedrock `InvokeModel` on the two configured models only (planner model: the worker only), and `ApplyGuardrail` on our guardrail only.
+- Planner cost caps in code: 8 model calls per plan, `maxTokens` 3,000 per call, 12,000 output tokens per plan; daily per-user limit on plans; monthly budget alarm. `pricing:GetProducts` uses `*` because that API has no resource-level permissions.
 - Only the `ProfessionalBeginnerConnector` role (connect + verify) may call `sts:AssumeRole`, and only on `ProfessionalBeginnerReadOnly`.
 - No CDK helper Lambdas with wildcard permissions (no auto-delete or log-retention custom resources).
 

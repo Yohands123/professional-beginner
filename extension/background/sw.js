@@ -109,14 +109,14 @@ async function saveTokens(tok) {
   if (tok.refresh_token) await L.set({ refreshToken: tok.refresh_token });
 }
 
-async function signIn(signUp = false) {
+async function signIn() {
   configured();
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
   const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
   const redirect = chrome.identity.getRedirectURL();
-  // Same PKCE + state for both; Cognito's /signup page returns the code to the same redirect.
-  const url = new URL(`https://${CONFIG.AUTH_DOMAIN}/${signUp ? "signup" : "oauth2/authorize"}`);
+  // Invite only (self sign-up is off in Cognito), so there is no /signup route.
+  const url = new URL(`https://${CONFIG.AUTH_DOMAIN}/oauth2/authorize`);
   url.search = new URLSearchParams({
     response_type: "code", client_id: CONFIG.CLIENT_ID, redirect_uri: redirect, scope: "openid email",
     state, code_challenge: challenge, code_challenge_method: "S256",
@@ -641,7 +641,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 
 async function handle(m, sender, kind) {
   switch (m.type) {
-    case "auth.signIn": return signIn(m.signUp === true);
+    case "auth.signIn": return signIn();
     case "auth.signOut": return signOut();
     case "auth.state": return authState();
     case "api.call": {

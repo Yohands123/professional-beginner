@@ -65,7 +65,7 @@ export const TYPES = {
   "auth.signIn": {
     from: ["panel"],
     desc: "Cognito Hosted UI sign-in with PKCE (chrome.identity.launchWebAuthFlow).",
-    payload: { signUp: "boolean?  open the sign-up page instead of sign-in" },
+    payload: {},  // invite only: there is no sign-up page (testers are added in Cognito by hand)
     response: { signedIn: "boolean", email: "string?" },
   },
   "auth.signOut": {
@@ -275,7 +275,9 @@ export const TYPES = {
 
 // Backend routes the side panel may call through api.call. Anything else is refused.
 export const API_ROUTES = [
-  ["POST", /^\/analyze$/],
+  ["POST", /^\/analyze$/],                                  // starts a planning job -> {job_id}
+  ["GET", /^\/analyze\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/],    // poll it
+  ["DELETE", /^\/analyze\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/], // cancel it
   ["POST", /^\/explain$/],
   ["GET", /^\/connect$/],
   ["POST", /^\/connect$/],
@@ -316,7 +318,7 @@ const CHECKS = {
   "guide.keepAnyway": (m) => (typeof m.check === "string" && m.check.length <= 40 ? "" : "Bad check."),
   "guide.explain": (m) => ((m.question === undefined || (typeof m.question === "string" && m.question.length <= 500)) ? "" : "Question too long."),
   "guide.save": (m) => (typeof m.save === "boolean" ? "" : "Bad choice."),
-  "auth.signIn": (m) => (m.signUp === undefined || typeof m.signUp === "boolean" ? "" : "Bad sign-in option."),
+  "auth.signIn": (m) => (m.signUp === undefined || m.signUp === false ? "" : "Sign-up is invite only."),
   "page.visibility": (m) => (typeof m.hidden === "boolean" ? "" : "Bad visibility."),
   "overlay.targetFound": (m) => (typeof m.token === "string" && /^[a-z0-9]{8,40}$/.test(m.token) ? "" : "Bad token."),
   "telemetry.track": (m) => (isObj(m.event) && typeof m.event.type === "string" ? "" : "Bad event."),

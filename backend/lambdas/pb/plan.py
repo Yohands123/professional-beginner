@@ -80,9 +80,13 @@ PLAN_SCHEMA = {
                 },
             },
         },
-        "left_out": {"type": "array", "items": {
+        "left_out": {"type": "array", "description": "Notable services left out, incl. cheaper unguided options. Max 6.",
+                     "items": {
             "type": "object", "required": ["title", "why"],
-            "properties": {"title": {"type": "string"}, "why": {"type": "string"}}}},
+            "properties": {"title": {"type": "string"}, "why": {"type": "string"},
+                           "est_monthly_usd": {"type": "number", "description": "Its own monthly cost, if known."},
+                           "cost_note": {"type": "string",
+                                         "description": "Cost difference vs the plan, e.g. 'about $9/month less than EC2 + RDS'."}}}},
         "est_minutes": {"type": "integer"},
     },
 }
@@ -113,6 +117,16 @@ def _s(v, n):
     if not isinstance(v, str):
         raise PlanError("expected text")
     return v.strip()[:n]
+
+
+def _left_out(x: dict) -> dict:
+    out = {"title": _s(x.get("title", ""), 60), "why": _s(x.get("why", ""), 160)}
+    usd = x.get("est_monthly_usd")
+    if isinstance(usd, (int, float)) and not isinstance(usd, bool) and 0 <= usd <= 100000:
+        out["est_monthly_usd"] = round(float(usd), 2)
+    if isinstance(x.get("cost_note"), str) and x["cost_note"].strip():
+        out["cost_note"] = _s(x["cost_note"], 100)
+    return out
 
 
 def normalize_plan(raw: dict) -> dict:
@@ -180,8 +194,7 @@ def normalize_plan(raw: dict) -> dict:
         "confidence": max(0.0, min(float(raw.get("confidence") or 0), 1.0)),
         "questions": questions,
         "services": services,
-        "left_out": [{"title": _s(x.get("title", ""), 60), "why": _s(x.get("why", ""), 160)}
-                     for x in (raw.get("left_out") or [])[:6] if isinstance(x, dict)],
+        "left_out": [_left_out(x) for x in (raw.get("left_out") or [])[:6] if isinstance(x, dict)],
         "est_monthly_usd": total,
         "est_minutes": int(raw.get("est_minutes") or 5 * len(services)),
     }

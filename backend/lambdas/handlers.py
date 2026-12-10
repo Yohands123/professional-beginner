@@ -10,13 +10,14 @@ import json
 import os
 import re
 import secrets
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
 import boto3
 
 from pb import store
-from pb.agent import run_planner, write_card, wrap, AgentError
+from pb.agent import run_planner, write_card, wrap, AgentError, Cancelled
 from pb.catalog import CATALOG, resolve_params, public_catalog
 from pb.checks import run_checks, summarize, cloudtrail_seen
 from pb.github import Repo, RepoError
@@ -41,10 +42,23 @@ def _limit(uid, kind):
         raise HttpError(429, "You've hit today's limit for this. It resets at midnight UTC.")
 
 
-# ---------------- planning ----------------
+# ---------------- planning (async: POST starts a job, a worker runs it, GET polls it) ----------------
+
+JOB_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+JOB_STALE_SECONDS = 330  # worker timeout (300 s) plus a margin: a job still "running" after this has died
+_lambda_client = None
+
+
+def _start_worker(payload: dict) -> None:
+    global _lambda_client
+    _lambda_client = _lambda_client or boto3.client("lambda")
+    _lambda_client.invoke(FunctionName=os.environ["WORKER_FUNCTION"], InvocationType="Event",
+                          Payload=json.dumps(payload).encode())
+
 
 @handler_wrapper
 def analyze(event, _ctx):
+    """POST /analyze: validate, then hand the slow model work to the worker. Returns {job_id} at once."""
     uid = user_id(event)
     data = body(event)
     _limit(uid, "analyze")
@@ -72,14 +86,72 @@ def analyze(event, _ctx):
     if not repo and not description:
         raise HttpError(400, "Give a public GitHub link or describe your project.")
 
+    job_id = str(uuid.uuid4())
+    store.create_job(uid, job_id)
+    # The prompt (already redacted and wrapped) travels only in the invoke payload, never in the table.
     try:
-        plan = run_planner("\n\n".join(parts), repo=repo, region=region)
-    except AgentError as e:
-        raise HttpError(502, str(e))
-    for s in plan["services"]:
-        if s["guided"]:
-            s["params"] = resolve_params(s["id"], s["params"])
-    return {"plan": plan, "redacted": found_desc}
+        _start_worker({"uid": uid, "job_id": job_id, "prompt": "\n\n".join(parts), "region": region,
+                       "repo_url": f"https://github.com/{repo.owner}/{repo.name}" if repo else None})
+    except Exception:
+        store.delete_job(uid, job_id)
+        raise HttpError(503, "The planner couldn't start. Try again in a minute.")
+    return {"job_id": job_id, "status": "running", "redacted": found_desc}
+
+
+def analyze_worker(event, _ctx):
+    """Invoked asynchronously by `analyze` only (not on the API). Runs the planner and stores the result."""
+    uid, job_id = str(event.get("uid") or ""), str(event.get("job_id") or "")
+    if not uid or not JOB_ID.match(job_id):
+        return {"ok": False}
+
+    def progress(stage):  # also the cancel check: False once the job was deleted or finished
+        return store.set_job_stage(uid, job_id, stage)
+
+    if not progress("thinking"):
+        return {"cancelled": True}
+    try:
+        repo = Repo(str(event["repo_url"])) if event.get("repo_url") else None
+        plan = run_planner(str(event.get("prompt") or ""), repo=repo, region=_region(event.get("region")),
+                           progress=progress)
+        for s in plan["services"]:
+            if s["guided"]:
+                s["params"] = resolve_params(s["id"], s["params"])
+        store.finish_job(uid, job_id, plan=plan)
+        return {"ok": True}
+    except Cancelled:
+        return {"cancelled": True}
+    except (AgentError, RepoError) as e:  # our own user-facing messages
+        store.finish_job(uid, job_id, error=str(e))
+    except Exception as e:  # log the type only, never the payload
+        print(f"worker {type(e).__name__}")
+        store.finish_job(uid, job_id, error="Something went wrong while planning. Try again.")
+    return {"ok": False}
+
+
+@handler_wrapper
+def analyze_job(event, _ctx):
+    """GET /analyze/{job_id}: status + plan. DELETE: cancel. Owner-only: the key includes the caller's sub."""
+    uid = user_id(event)
+    job_id = str((event.get("pathParameters") or {}).get("job_id") or "")
+    if not JOB_ID.match(job_id):
+        raise HttpError(400, "Bad job id.")
+    method = event["requestContext"]["http"]["method"]
+    if method == "DELETE":
+        store.delete_job(uid, job_id)  # the worker sees it's gone at its next step and stops
+        return {"cancelled": True}
+    if method != "GET":
+        raise HttpError(405, "Method not allowed.")
+    job = store.get_job(uid, job_id)
+    if not job:
+        raise HttpError(404, "That plan isn't here any more. Start again.")
+    status = job.get("status")
+    if status == "running" and time.time() - int(job.get("created_at", 0)) > JOB_STALE_SECONDS:
+        return {"status": "failed", "error": "The planner took too long. Try again."}
+    if status == "done":
+        return {"status": "done", "plan": json.loads(job["plan"])}
+    if status == "failed":
+        return {"status": "failed", "error": str(job.get("error") or "Something went wrong. Try again.")}
+    return {"status": "running", "stage": str(job.get("stage") or "queued")}
 
 
 @handler_wrapper

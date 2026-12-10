@@ -53,8 +53,15 @@ class ProfessionalBeginnerStack(Stack):
                           removal_policy=RemovalPolicy.DESTROY)
 
         # ---------- sign-in ----------
+        # Invite only: every user's AI usage is billed to this account, so testers are added by hand
+        # (admin-create-user). Cognito emails them a temporary password; the hosted UI shows no sign-up link.
         pool = cognito.UserPool(self, "Users",
-                                self_sign_up_enabled=True,
+                                self_sign_up_enabled=False,
+                                user_invitation=cognito.UserInvitationConfig(
+                                    email_subject="Your ProfessionalBeginner invite",
+                                    email_body="You're invited to try ProfessionalBeginner. Sign in from the extension "
+                                               "with {username} and this temporary password: {####} "
+                                               "You'll choose your own password the first time."),
                                 sign_in_aliases=cognito.SignInAliases(email=True),
                                 auto_verify=cognito.AutoVerifiedAttrs(email=True),
                                 password_policy=cognito.PasswordPolicy(min_length=10),
@@ -209,15 +216,21 @@ class ProfessionalBeginnerStack(Stack):
         connector_role = iam.Role(self, "ConnectorRole", role_name="ProfessionalBeginnerConnector",
                                   assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"))
 
-        def fn(name, handler, timeout=20, memory=512, role=None):
+        def fn(name, handler, timeout=20, memory=512, role=None, **kw):
             log_group = logs.LogGroup(self, f"{name}Logs", retention=logs.RetentionDays.TWO_WEEKS,
                                       removal_policy=RemovalPolicy.DESTROY)
             return lambda_.Function(self, name, runtime=lambda_.Runtime.PYTHON_3_12, handler=f"handlers.{handler}",
                                     code=code, timeout=Duration.seconds(timeout), memory_size=memory,
                                     environment=common_env, architecture=lambda_.Architecture.ARM_64,
-                                    log_group=log_group, role=role)
+                                    log_group=log_group, role=role, **kw)
 
-        f_analyze = fn("Analyze", "analyze", timeout=29, memory=1024)
+        # Planning is async: POST /analyze (fast) starts the worker; GET /analyze/{job_id} polls the result.
+        f_analyze = fn("Analyze", "analyze", timeout=20, memory=256)
+        f_worker = fn("AnalyzeWorker", "analyze_worker", timeout=300, memory=1024,
+                      retry_attempts=0, max_event_age=Duration.minutes(10))  # never re-run (and re-bill) a plan
+        f_analyze_job = fn("AnalyzeJob", "analyze_job", memory=256)
+        f_analyze.add_environment("WORKER_FUNCTION", f_worker.function_name)
+        f_worker.grant_invoke(f_analyze)
         f_explain = fn("Explain", "explain")
         f_connect_info = fn("ConnectInfo", "connect_info")
         f_connect = fn("Connect", "connect", role=connector_role)
@@ -230,7 +243,9 @@ class ProfessionalBeginnerStack(Stack):
             iam.ManagedPolicy.from_aws_managed_policy_name("service-role/AWSLambdaBasicExecutionRole"))
 
         # DynamoDB: exact actions per function (see pb/store.py for which call uses what).
-        table.grant(f_analyze, "dynamodb:UpdateItem")                                   # usage limit
+        table.grant(f_analyze, "dynamodb:UpdateItem", "dynamodb:PutItem", "dynamodb:DeleteItem")  # limit + job
+        table.grant(f_worker, "dynamodb:UpdateItem")                                    # job stage/result (conditional)
+        table.grant(f_analyze_job, "dynamodb:GetItem", "dynamodb:DeleteItem")           # poll + cancel
         table.grant(f_explain, "dynamodb:UpdateItem")
         table.grant(f_connect_info, "dynamodb:GetItem", "dynamodb:UpdateItem")
         table.grant(connector_role, "dynamodb:GetItem", "dynamodb:UpdateItem")          # connect + verify
@@ -247,12 +262,12 @@ class ProfessionalBeginnerStack(Stack):
                 arns.append(f"arn:aws:bedrock:{Aws.REGION}:{Aws.ACCOUNT_ID}:inference-profile/{model_id}")
             return arns
 
-        for f, model_id in ((f_analyze, analyzer_model_id), (f_explain, writer_model_id)):
+        for f, model_id in ((f_worker, analyzer_model_id), (f_explain, writer_model_id)):
             f.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=model_arns(model_id)))
             f.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:ApplyGuardrail"],
                                                      resources=[guardrail.attr_guardrail_arn]))
         # The Price List API has no resource-level permissions, so "*" is the only valid resource here.
-        f_analyze.add_to_role_policy(iam.PolicyStatement(actions=["pricing:GetProducts"], resources=["*"]))
+        f_worker.add_to_role_policy(iam.PolicyStatement(actions=["pricing:GetProducts"], resources=["*"]))
         connector_role.add_to_policy(iam.PolicyStatement(
             actions=["sts:AssumeRole"], resources=["arn:aws:iam::*:role/ProfessionalBeginnerReadOnly"]))
         f_events.add_to_role_policy(iam.PolicyStatement(actions=["firehose:PutRecordBatch"], resources=[stream.attr_arn]))
@@ -305,6 +320,7 @@ class ProfessionalBeginnerStack(Stack):
 
         M = apigw.HttpMethod
         route("/analyze", [M.POST], f_analyze)
+        route("/analyze/{job_id}", [M.GET, M.DELETE], f_analyze_job)
         route("/explain", [M.POST], f_explain)
         route("/connect", [M.GET], f_connect_info)
         route("/connect", [M.POST], f_connect)

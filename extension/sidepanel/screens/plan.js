@@ -41,12 +41,16 @@ export function render(root, state, send) {
       for (const x of plan.left_out) {
         const id = "custom-" + x.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30);
         const added = plan.services.some((s) => s.id === id);
+        const usd = Number.isFinite(x.est_monthly_usd) ? x.est_monthly_usd : null;
+        const cost = [usd !== null ? `~${money(usd)}/month` : "", x.cost_note || ""].filter(Boolean).join(" · ");
         root.append(h("div", { class: "card recommended" },
           h("h3", {}, x.title), h("p", { class: "small muted" }, x.why),
-          added ? h("p", { class: "small rec" }, "Added.") : button("Add anyway", () => {
+          cost ? h("p", { class: "small" }, cost) : null,
+          added ? h("p", { class: "small rec" }, "Added. No spotlight or automatic check for this one: you'll tick it off yourself.")
+            : button("Add anyway", () => {
             plan.services.splice(Math.max(0, plan.services.length - 1), 0, {
-              id, title: x.title, status: "recommended", why: "You added this.", pillar: "operational",
-              est_monthly_usd: 0, params: {}, guided: false, custom_steps: [],
+              id, title: x.title, status: "recommended", why: `You added this. ${x.why}`.slice(0, 200), pillar: "operational",
+              est_monthly_usd: usd ?? 0, params: {}, guided: false, custom_steps: [],
             });
             edited = true;
             draw();

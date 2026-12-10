@@ -1,6 +1,7 @@
 // New project: public GitHub link and/or a description. Secrets are removed ON DEVICE first.
 import { h, button, busy } from "../../lib/dom.js";
 import { redact } from "../../lib/redact.js";
+import { runAnalyze, Cancelled } from "../../lib/analyze-job.js";
 
 const REGIONS = [
   ["ca-central-1", "Canada (Central)"], ["us-east-1", "US East (N. Virginia)"], ["us-east-2", "US East (Ohio)"],
@@ -16,6 +17,11 @@ export function render(root, state, send) {
   desc.value = d.description || "";
   const region = h("select", {}, REGIONS.map(([v, t]) => h("option", { value: v, selected: (d.region || "ca-central-1") === v }, `${t} · ${v}`)));
   const notice = h("p", { class: "notice", role: "status" });
+  // While the planner runs (async job, polled every 3 s): one status line + Cancel.
+  const progress = h("p", { class: "muted small", role: "status", "aria-live": "polite" });
+  let controller = null;
+  const cancel = button("Cancel", () => controller?.abort());
+  cancel.hidden = true;
 
   // Live redaction notice (debounced, no timers while idle).
   let t = 0;
@@ -39,9 +45,25 @@ export function render(root, state, send) {
     const draft = { repo_url: repoUrl, description, region: region.value, title: titleFrom(repoUrl, description) };
     if (found.length) notice.textContent = `Removed ${found.join(", ")} before sending.`;
     send("telemetry.track", { event: { type: "session_start", mode: state.prefs.mode, region: draft.region } }).catch(() => {});
-    go.textContent = repoUrl ? "Reading your repo…" : "Thinking…";
-    const r = await send("api.call", { method: "POST", path: "/analyze", body: { repo_url: repoUrl || undefined, description, region: draft.region } });
-    go.textContent = "Make my plan";
+    controller = new AbortController();
+    cancel.hidden = false;
+    let r;
+    try {
+      r = await runAnalyze(send, { repo_url: repoUrl || undefined, description, region: draft.region }, {
+        signal: controller.signal,
+        onStatus: (text) => {
+          if (!root.isConnected) return controller?.abort(); // left this screen: stop the job too
+          progress.textContent = text;
+        },
+      });
+    } catch (e) {
+      if (e instanceof Cancelled) { progress.textContent = "Cancelled. Nothing was kept."; return; }
+      progress.textContent = "";
+      throw e;
+    } finally {
+      cancel.hidden = true;
+      controller = null;
+    }
     const plan = r.plan;
     send("telemetry.track", { event: { type: "plan_shown", plan_services: plan.services.map((s) => s.id), app_tags: plan.app_tags || [], region: draft.region } }).catch(() => {});
     state.set({ draft, plan, answers: {}, redacted: [...found, ...(r.redacted || [])] });
@@ -55,8 +77,9 @@ export function render(root, state, send) {
     h("label", { class: "field" }, h("span", {}, "Describe your project"), desc),
     notice,
     h("label", { class: "field" }, h("span", {}, "AWS region"), region),
-    h("div", { class: "row end" }, go),
-    h("p", { class: "muted small" }, "Your link and description go to the planner (Claude on Amazon Bedrock). Nothing is stored unless you choose Save later."),
+    h("div", { class: "row end" }, cancel, go),
+    progress,
+    h("p", { class: "muted small" }, "Your link and description go to the AI planner on Amazon Bedrock. The finished plan waits on our server for up to 24 hours so this panel can pick it up, then it's deleted. Nothing else is stored unless you choose Save later."),
   );
 }
 
