@@ -109,6 +109,16 @@ async function saveTokens(tok) {
   if (tok.refresh_token) await L.set({ refreshToken: tok.refresh_token });
 }
 
+// launchWebAuthFlow rejects for different reasons; only one of them means "you closed the window".
+// Chrome's messages are fixed strings (no tokens or page content), so showing them is safe and debuggable.
+function signInErrorText(e) {
+  const msg = String(e?.message || "").slice(0, 120);
+  if (/did not approve|cancel|closed/i.test(msg)) {
+    return "The sign-in window closed before you finished. Click Sign in and keep that window open until it closes by itself.";
+  }
+  return `The sign-in page didn't work (${msg || "unknown error"}). Check your connection and try again.`;
+}
+
 async function signIn() {
   configured();
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -125,8 +135,8 @@ async function signIn() {
   let back;
   try {
     back = new URL(await chrome.identity.launchWebAuthFlow({ url: url.href, interactive: true }));
-  } catch {
-    throw new UserError("Sign-in was closed before it finished.");
+  } catch (e) {
+    throw new UserError(signInErrorText(e));
   }
   if (back.origin + "/" !== redirect || back.searchParams.get("state") !== state) {
     throw new UserError("Sign-in answer didn't match. Try again.");
