@@ -1,5 +1,7 @@
 from copy import deepcopy
 
+import pytest
+
 from pb import agent
 
 
@@ -89,3 +91,48 @@ def test_prompt_only_planner_offers_no_repo_tools():
     assert {entry["toolSpec"]["name"] for entry in request["toolConfig"]["tools"]} == {
         "get_price", "submit_plan",
     }
+
+
+class UnfinishedPlanner:
+    """A fake model that always requests more work and honors each turn's token limit."""
+
+    def __init__(self, tokens_per_reply):
+        self.tokens_per_reply = tokens_per_reply
+        self.limits = []
+        self.outputs = []
+
+    def converse(self, **request):
+        limit = request["inferenceConfig"]["maxTokens"]
+        self.limits.append(limit)
+        tokens = min(self.tokens_per_reply, limit)
+        self.outputs.append(tokens)
+        return {
+            "output": {"message": {"role": "assistant", "content": [
+                tool("get_price", f"price-{len(self.limits)}", service="ec2", size="t3.micro"),
+            ]}},
+            "usage": {"outputTokens": tokens},
+        }
+
+
+@pytest.mark.parametrize(("tokens_per_reply", "expected_turns"), [(1, 8), (3000, 4)])
+def test_runaway_planner_stops_at_turn_or_token_limit(monkeypatch, tokens_per_reply, expected_turns):
+    monkeypatch.setattr(agent.pricing, "estimate", lambda *args: {"monthly_usd": 5})
+    client = UnfinishedPlanner(tokens_per_reply)
+
+    with pytest.raises(agent.AgentError, match="didn't finish"):
+        agent.run_planner("Plan a web app.", client=client, model_id="test-analyzer")
+
+    assert len(client.limits) == expected_turns
+    assert all(0 < limit <= 3000 for limit in client.limits)
+    assert sum(client.outputs) <= 12000
+
+
+def test_planner_caps_the_final_request_to_the_remaining_token_budget(monkeypatch):
+    monkeypatch.setattr(agent.pricing, "estimate", lambda *args: {"monthly_usd": 5})
+    client = UnfinishedPlanner(2900)
+
+    with pytest.raises(agent.AgentError, match="didn't finish"):
+        agent.run_planner("Plan a web app.", client=client, model_id="test-analyzer")
+
+    assert sum(client.outputs) <= 12000
+    assert client.limits[-1] <= 12000 - sum(client.outputs[:-1])
