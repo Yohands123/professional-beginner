@@ -4,22 +4,50 @@
   "short_name": "PB",
   "version": "0.2.0",
   "description": "Guided cloud setup for AWS, one step at a time. Built for focus.",
-  "permissions": ["storage", "sidePanel", "identity", "tabs", "alarms"],
+  "permissions": [
+    "storage",
+    "sidePanel",
+    "identity",
+    "tabs",
+    "alarms"
+  ],
   "host_permissions": [
     "https://*.console.aws.amazon.com/*",
-    "https://console.aws.amazon.com/*"
+    "https://console.aws.amazon.com/*",
+    "https://h8aoqzibbe.execute-api.us-east-2.amazonaws.com/*",
+    "https://pb-guide-c7u0hm.auth.us-east-2.amazoncognito.com/*"
   ],
-  "background": { "service_worker": "background/sw.js", "type": "module" },
-  "side_panel": { "default_path": "sidepanel/index.html" },
-  "action": { "default_title": "Open ProfessionalBeginner" },
+  "background": {
+    "service_worker": "background/sw.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel/index.html"
+  },
+  "action": {
+    "default_title": "Open ProfessionalBeginner"
+  },
   "content_scripts": [
     {
-      "matches": ["https://*.console.aws.amazon.com/*", "https://console.aws.amazon.com/*"],
-      "js": ["lib/fill-policy.js", "content/fill.js", "content/overlay.js"],
+      "matches": [
+        "https://*.console.aws.amazon.com/*",
+        "https://console.aws.amazon.com/*"
+      ],
+      "js": [
+        "lib/fill-policy.js",
+        "content/fill.js",
+        "content/overlay.js"
+      ],
       "all_frames": true,
       "run_at": "document_idle"
     }
   ],
-  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'" },
-  "icons": { "16": "icons/pb16.png", "48": "icons/pb48.png", "128": "icons/pb128.png" }
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'"
+  },
+  "icons": {
+    "16": "icons/pb16.png",
+    "48": "icons/pb48.png",
+    "128": "icons/pb128.png"
+  }
 }
