@@ -72,10 +72,38 @@ python scripts/configure_extension.py outputs.json
 
 ## 7. Sign in and connect an AWS account
 
-1. Open the extension, create an account or sign in, and choose **Connect account** to see your trusted service account ID and unique external ID.
+1. Use an invited account to sign in to the extension, then choose **Connect account** to see your trusted service account ID and unique external ID. See [Invite-only testers](#invite-only-testers) to create your first account.
 2. In the AWS Console for the account you want to guide, open **CloudFormation → Create stack**. Upload [onboarding/connect-readonly-role.yaml](onboarding/connect-readonly-role.yaml). Name the stack, for example `professional-beginner-readonly`.
 3. Fill `TrustedAccountId` and `ExternalId` using the values shown by the extension. Review the role and its explicit denies, acknowledge that the template creates a named IAM role, and create the stack.
 4. After the stack reaches **CREATE_COMPLETE**, copy **RoleArn** from **Outputs**. Paste the role ARN into the extension and choose **Connect**. [CloudFormation console instructions](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-console-create-stack.html)
+
+## Invite-only testers
+
+Self-service sign-up is turned off because AI requests are billed to the deployment owner. Use the owner's `pb` CLI profile to create Cognito users for approved testers. Include yourself if this is your first sign-in.
+
+### Invite a tester
+
+From the repository root, read `UserPoolId` and `Region` from the `ProfessionalBeginner` entry in `outputs.json`. Replace the sample username and email with the tester's unique username and verified contact address. Cognito generates the temporary password and sends the invitation directly. The tester opens the extension, chooses **Sign in**, and sets their own password at first sign-in. [Cognito administrator-created users](https://docs.aws.amazon.com/cognito/latest/developerguide/how-to-create-user-accounts.html)
+
+```powershell
+$stackOutputs = (Get-Content -Raw ./outputs.json | ConvertFrom-Json).ProfessionalBeginner
+$poolId = $stackOutputs.UserPoolId
+$region = $stackOutputs.Region
+$testerUsername = 'demo-tester'
+$testerEmail = 'tester@example.com'
+aws cognito-idp admin-create-user --user-pool-id $poolId --username $testerUsername `
+  --user-attributes "Name=email,Value=$testerEmail" --desired-delivery-mediums EMAIL `
+  --profile pb --region $region --query 'User.Username' --output text
+```
+
+### Remove a tester
+
+Set `$testerUsername` to the Cognito username returned when the invite was created. Use the same `$poolId` and `$region`. Disable the user to block new sign-ins, then delete the Cognito user if the removal is permanent. An already issued API access token can remain usable until it expires, up to one hour. [Disable a Cognito user](https://docs.aws.amazon.com/cli/latest/reference/cognito-idp/admin-disable-user.html) · [Delete a Cognito user](https://docs.aws.amazon.com/cli/latest/reference/cognito-idp/admin-delete-user.html) · [Token revocation](https://docs.aws.amazon.com/cognito/latest/developerguide/token-revocation.html)
+
+```powershell
+aws cognito-idp admin-disable-user --user-pool-id $poolId --username $testerUsername --profile pb --region $region
+aws cognito-idp admin-delete-user --user-pool-id $poolId --username $testerUsername --profile pb --region $region
+```
 
 ## 8. Tear everything down
 
