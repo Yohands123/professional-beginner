@@ -269,7 +269,7 @@ def test_every_call_caps_max_tokens_and_turns_are_capped(monkeypatch):
         agent.run_planner("plan this", client=bedrock, model_id="m")
     assert len(bedrock.calls) == agent.MAX_TURNS
     assert all(c["inferenceConfig"]["maxTokens"] == agent.MAX_TOKENS_PER_TURN for c in bedrock.calls)
-    assert agent.MAX_TOKENS_PER_TURN <= 3000 and agent.MAX_TURNS <= 8
+    assert agent.MAX_TOKENS_PER_TURN <= 6000 and agent.MAX_TURNS <= 8 and agent.MAX_OUTPUT_TOKENS <= 18000
     # Near the end, the model is told to submit.
     assert "submit_plan" in json.dumps(bedrock.calls[-1]["messages"][-1])
 
@@ -586,3 +586,43 @@ def test_preflight_route_is_unauthenticated_options_with_no_permissions(template
                for k, v in routes.items() if k not in ("POST /events", "DELETE /events/{install_id}", "GET /catalog"))
     _, fn = _fn(template, "handlers.preflight")
     assert _actions(template, fn) == set()  # logs only (managed basic-execution policy)
+
+
+
+# ---------------- cut-off (max_tokens) turns from reasoning models ----------------
+
+class CutOffThenSubmit:
+    """Like Ergo on a big app: thinks past the limit (no visible output) once, then submits."""
+
+    def __init__(self, cutoffs=1):
+        self.calls, self.cutoffs = [], cutoffs
+
+    def converse(self, **request):
+        self.calls.append(deepcopy(request))
+        if len(self.calls) <= self.cutoffs:
+            return {"output": {"message": {"role": "assistant", "content": [
+                        {"reasoningContent": {"reasoningText": {"text": "thinking..."}}},
+                        {"text": '{"name":"submit_plan","arguments":{"app_summary":"half'}]}},
+                    "stopReason": "max_tokens", "usage": {"outputTokens": request["inferenceConfig"]["maxTokens"]}}
+        return {"output": {"message": {"role": "assistant", "content": submit()}}, "stopReason": "tool_use",
+                "usage": {"outputTokens": 900}}
+
+
+def test_cut_off_turn_is_discarded_and_the_model_is_told_to_submit():
+    m = CutOffThenSubmit()
+    plan = agent.run_planner("plan this", client=m, model_id="m")
+    assert plan["services"][0]["id"] == "ec2"
+    retry = m.calls[1]["messages"]
+    assert [x["role"] for x in retry] == ["user"]                      # truncated reply not sent back
+    assert "half" not in json.dumps(retry)
+    assert retry[-1]["content"][-1] == {"text": agent.CUT_OFF_NOTE}
+
+
+def test_repeated_cut_offs_add_the_note_once_and_stay_within_budget():
+    m = CutOffThenSubmit(cutoffs=10)
+    with pytest.raises(agent.AgentError, match="didn't finish"):
+        agent.run_planner("plan this", client=m, model_id="m")
+    assert sum(c["inferenceConfig"]["maxTokens"] for c in m.calls) <= agent.MAX_OUTPUT_TOKENS
+    last = m.calls[-1]["messages"][-1]["content"]
+    assert sum(1 for c in last if c.get("text") == agent.CUT_OFF_NOTE) == 1
+    assert [x["role"] for x in m.calls[-1]["messages"]] == ["user"]

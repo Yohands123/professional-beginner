@@ -16,8 +16,11 @@ from . import pricing
 
 # Cost caps. One unbounded answer once took ~6,900 output tokens, so every turn and the whole run are capped.
 MAX_TURNS = 8                  # model calls per plan
-MAX_TOKENS_PER_TURN = 3000     # inferenceConfig.maxTokens on each call (a full plan fits in ~2,000)
-MAX_OUTPUT_TOKENS = 12000      # output tokens across the whole run
+MAX_TOKENS_PER_TURN = 6000     # inferenceConfig.maxTokens per call. Reasoning models (Ergo) think before they
+                               # answer and ignore reasoning limits; at 3,000 they often ran out with no output.
+MAX_OUTPUT_TOKENS = 18000      # output tokens across the whole run (typical plans use 4,000-9,000)
+CUT_OFF_NOTE = ("Your last reply hit the length limit and was discarded. Stop thinking and call submit_plan now: "
+                "one short sentence per why, at most 4 left_out items and 3 questions.")
 
 SYSTEM = """You are the planning brain of ProfessionalBeginner, a guide that helps people set up AWS for their app.
 
@@ -182,8 +185,15 @@ def run_planner(user_content: str, repo=None, region: str = "ca-central-1", clie
             raise AgentError(BLOCKED)
         used += int((resp.get("usage") or {}).get("outputTokens") or 0)
         msg = resp["output"]["message"]
-        messages.append(msg)
         tool_uses = [c["toolUse"] for c in msg.get("content", []) if "toolUse" in c]
+        if resp.get("stopReason") == "max_tokens" and not tool_uses:
+            # Cut off mid-thought: drop the half-written reply (it can hold partial plan JSON) and add a note to
+            # the last user turn instead, so roles still alternate and nothing truncated is sent back.
+            last = messages[-1]["content"]
+            if not any(c.get("text") == CUT_OFF_NOTE for c in last):
+                last.append({"text": CUT_OFF_NOTE})
+            continue
+        messages.append(msg)
         last_chance = turn >= MAX_TURNS - 2 or used >= MAX_OUTPUT_TOKENS - MAX_TOKENS_PER_TURN
         if used >= MAX_OUTPUT_TOKENS and not any(tu["name"] == "submit_plan" for tu in tool_uses):
             break
@@ -216,7 +226,7 @@ def run_planner(user_content: str, repo=None, region: str = "ca-central-1", clie
         if last_chance:
             results.append({"text": "No more tool calls: call submit_plan with your best plan now."})
         messages.append({"role": "user", "content": results})
-    raise AgentError("The planner didn't finish. Try again, or describe your app in fewer words.")
+    raise AgentError("The planner didn't finish. Try again (each run differs), or add a short description to focus it.")
 
 
 def write_card(prompt: str, client=None, model_id: str | None = None) -> str:
