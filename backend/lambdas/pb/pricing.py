@@ -22,6 +22,8 @@ TABLE = {
     "nat_gateway": 35, "alb": 20, "cognito": 0, "api_gateway": 1, "lambda": 0, "dynamodb": 1,
     "secrets_manager": 0.40, "cloudfront": 1, "route53": 0.50, "waf": 6, "xray": 0, "glue": 5,
     "athena": 1, "bedrock": 5, "sagemaker": 30,
+    "sns_topic": 0, "sqs_queue": 0, "ecr": 1, "ecs_fargate": 10, "acm_certificate": 0, "elasticache": 12,
+    "iam_role": 0,
 }
 
 

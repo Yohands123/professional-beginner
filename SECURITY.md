@@ -41,6 +41,13 @@ Update this file whenever a feature changes what data moves where. If a feature 
 - `connect` validates the ARN format and proves access with `GetCallerIdentity` before saving.
 - The user's role is read-only (explicit `Describe*`/`List*`/`Get*` + `LookupEvents`) with explicit denies on reading data or secrets (`secretsmanager:GetSecretValue`, `s3:GetObject*`, `ssm:GetParameter*`, `kms:Decrypt`, DynamoDB reads, log reads, `ec2:GetPasswordData`, console output, `sts:AssumeRole`, …). Sessions last 15 minutes.
 - Checks return only short summaries; `cloudtrail_seen` returns only event name, time and resource names, never request parameters.
+- **22 guided services (Dec 2026).** The role gained settings-only reads for Lambda, API Gateway, DynamoDB, Cognito, Secrets Manager, SNS, SQS, ECR, ECS, ELB, ACM, CloudFront, Route 53, ElastiCache and IAM. Choices made for privacy:
+  - Lambda is checked with `GetFunctionConcurrency` and `GetFunctionUrlConfig` only. `GetFunctionConfiguration`, `ListFunctions` and `ListVersionsByFunction` return environment variables (often secrets), so they're explicitly denied.
+  - `apigateway:GET` is scoped to `/apis` and `/apis/*` (HTTP APIs). It never covers `/apikeys`, which can return key values.
+  - Also denied: `sqs:ReceiveMessage`, ECR image pulls and auth tokens, `ecs:DescribeTaskDefinition` (env vars), `acm:ExportCertificate`, `cognito-idp:DescribeUserPoolClient` (client secret) and `ListUsers`, `cloudfront:GetDistributionConfig`, `iam:GetRolePolicy`.
+  - Remaining exposure: `cloudfront:ListDistributions` includes origin custom headers, and `sns:ListSubscriptionsByTopic` includes subscriber endpoints (emails). Checks never return them, only counts and statuses.
+  - `lambdas/tests/test_catalog_more.py` runs every check against a recording fake client and fails if any call isn't allowed by the template, or is denied by it.
+  - Secrets Manager, IAM and ACM steps are spotlight-only. `fill-policy.js` blocks filling on those pages, and the catalog lists no `fill` for them. Buying a domain (a payment) isn't guided.
 
 ### 3. Token theft
 - Cognito Hosted UI with authorization code + PKCE (S256) and a `state` check; no client secret in the extension.

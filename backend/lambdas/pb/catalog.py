@@ -241,6 +241,10 @@ CATALOG = {
     },
 }
 
+from .catalog_more import MORE  # noqa: E402  serverless, containers, front end, data
+
+CATALOG.update(MORE)
+
 # Free-text AI steps are allowed for anything else, but capped.
 MAX_CUSTOM_STEPS = 5
 

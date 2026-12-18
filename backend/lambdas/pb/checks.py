@@ -402,3 +402,6 @@ def cloudtrail_seen(clients, event_names: list[str], since: datetime) -> list[di
             })
     seen.sort(key=lambda e: e["time"], reverse=True)
     return seen[:10]
+
+
+from . import checks_more  # noqa: E402,F401  registers the checks for catalog_more

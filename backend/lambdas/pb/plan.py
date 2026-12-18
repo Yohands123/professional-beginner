@@ -68,7 +68,7 @@ PLAN_SCHEMA = {
                 "type": "object",
                 "required": ["id", "title", "status", "why", "pillar", "est_monthly_usd"],
                 "properties": {
-                    "id": {"type": "string", "description": "Catalog id (vpc, security_group, ec2, rds, cloudwatch_alarm, s3_bucket, budget) or custom-<name>."},
+                    "id": {"type": "string", "description": "A guided catalog id (see the system prompt) or custom-<name>."},
                     "title": {"type": "string"},
                     "status": {"type": "string", "enum": sorted(STATUSES)},
                     "why": {"type": "string", "description": "One sentence, tied to evidence from the repo or answers."},

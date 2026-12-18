@@ -54,7 +54,40 @@ Resources:
                   - s3:GetBucketPublicAccessBlock
                   - budgets:ViewBudget
                   - cloudtrail:LookupEvents
+                  # Lambda: existence and function-URL auth only (no code, no environment variables)
+                  - lambda:GetFunctionConcurrency
+                  - lambda:GetFunctionUrlConfig
+                  - dynamodb:DescribeTable
+                  - dynamodb:DescribeContinuousBackups
+                  - cognito-idp:ListUserPools
+                  - cognito-idp:DescribeUserPool
+                  - secretsmanager:ListSecrets
+                  - sns:ListTopics
+                  - sns:ListSubscriptionsByTopic
+                  - sqs:GetQueueUrl
+                  - sqs:GetQueueAttributes
+                  - ecr:DescribeRepositories
+                  - ecs:DescribeClusters
+                  - ecs:ListServices
+                  - ecs:DescribeServices
+                  - elasticloadbalancing:DescribeLoadBalancers
+                  - elasticloadbalancing:DescribeListeners
+                  - acm:ListCertificates
+                  - cloudfront:ListDistributions
+                  - route53:ListHostedZonesByName
+                  - route53:ListResourceRecordSets
+                  - elasticache:DescribeReplicationGroups
+                  - elasticache:DescribeServerlessCaches
+                  - iam:GetRole
+                  - iam:ListAttachedRolePolicies
                 Resource: "*"
+              - Sid: DescribeHttpApisOnly
+                Effect: Allow
+                Action: apigateway:GET
+                # HTTP APIs, their stages and routes. Not /apikeys, which would return key values.
+                Resource:
+                  - arn:aws:apigateway:*::/apis
+                  - arn:aws:apigateway:*::/apis/*
               - Sid: NeverReadDataOrSecrets
                 Effect: Deny
                 Action:
@@ -77,6 +110,19 @@ Resources:
                   - ec2:GetConsoleScreenshot
                   - rds:DownloadDBLogFilePortion
                   - lambda:GetFunction
+                  - lambda:GetFunctionConfiguration
+                  - lambda:ListFunctions
+                  - lambda:ListVersionsByFunction
+                  - sqs:ReceiveMessage
+                  - ecr:GetAuthorizationToken
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                  - ecs:DescribeTaskDefinition
+                  - acm:ExportCertificate
+                  - cognito-idp:DescribeUserPoolClient
+                  - cognito-idp:ListUsers
+                  - cloudfront:GetDistributionConfig
+                  - iam:GetRolePolicy
                   - athena:GetQueryResults
                   - sts:AssumeRole
                 Resource: "*"

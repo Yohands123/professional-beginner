@@ -371,7 +371,8 @@ async function openConsole(g) {
     await showStep(g); // custom step: the side panel shows it, no page to open
     return false;
   }
-  const url = fillText(entry.console, { region: g.region });
+  // Plan params are server-sanitized; the host check below still pins the URL to the AWS console.
+  const url = fillText(entry.console, { ...(svc.params || {}), region: g.region });
   if (!/^https:\/\/([a-z0-9-]+\.)*console\.aws\.amazon\.com\//.test(url)) return false; // only ever the AWS console
   let tab = g.tabId ? await chrome.tabs.get(g.tabId).catch(() => null) : null;
   if (!tab) {
