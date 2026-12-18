@@ -314,7 +314,7 @@ button:focus-visible{outline:2px solid #5EC8E5;outline-offset:2px}
     card.append(el("div", "lbl", `Step ${step.index + 1}/${step.total} · ${step.title}`));
     if (mode === "fallback") {
       const want = [...(step.target?.text || []), ...(step.target?.label || [])][0] || "the next button";
-      card.append(el("p", "txt", `Look for: ${want}`));
+      card.append(el("p", "txt", step.hint ? `Can't see it yet. ${step.hint}` : `Look for: ${want}`));
     }
     const txt = el("p", "txt", step.text);
     txt.addEventListener("click", () => txt.classList.toggle("open"));

@@ -415,6 +415,7 @@ async function buildStep(g) {
   return {
     serviceId: svc.id, title: entry.title, index: g.substepIdx, total: subs.length,
     substepId: sub.id, text: fillText(sub[mode] || sub.beginner, params), target,
+    hint: sub.hint ? fillText(sub.hint, params) : "",
     urlMatch: entry.url_match, awsHandles: entry.aws_handles, youHandle: entry.you_handle,
     // Only fields the catalog lists for this substep, checked by the policy before they reach the page.
     fill: Policy.resolve(sub.fill || [], params), warn, mode,

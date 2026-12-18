@@ -626,3 +626,16 @@ def test_repeated_cut_offs_add_the_note_once_and_stay_within_budget():
     last = m.calls[-1]["messages"][-1]["content"]
     assert sum(1 for c in last if c.get("text") == agent.CUT_OFF_NOTE) == 1
     assert [x["role"] for x in m.calls[-1]["messages"]] == ["user"]
+
+
+def test_catalog_hints_are_short_plain_text():
+    from pb.catalog import CATALOG
+    alarm = {s["id"]: s for s in CATALOG["cloudwatch_alarm"]["substeps"]}
+    assert "Select metric" in alarm["threshold"]["hint"]
+    assert alarm["threshold"]["fill"][0]["name"] == "Threshold (%)"
+    for entry in CATALOG.values():
+        for sub in entry["substeps"]:
+            if "hint" in sub:
+                assert isinstance(sub["hint"], str) and 0 < len(sub["hint"]) <= 140 and "<" not in sub["hint"]
+            for f in sub.get("fill", []):
+                assert len(f.get("name", "")) <= 40

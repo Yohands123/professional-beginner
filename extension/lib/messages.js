@@ -264,6 +264,7 @@ export const TYPES = {
 //   serviceId, title, index, total,          // e.g. "Security groups", substep 2 of 4
 //   substepId, text,                          // card text (catalog text, params filled in)
 //   target: { text: [..], label: [..] },      // visible text to look for
+//   hint,                                     // "" or a plain-words tip shown when the target isn't found
 //   urlMatch,                                 // regex source: are we on the right page?
 //   awsHandles, youHandle,                    // shared-responsibility one-liner
 //   fill: [FillEntry],                        // already policy-checked by bg; may be []

@@ -158,7 +158,8 @@
       const entry = { field: { label: labelsOf(c) }, kind: c.kind, value };
       if (c.context) entry.context = { port: Number(c.context.port) || undefined };
       const verdict = !value ? no("value") : checkEntry(entry);
-      entry.display = `${labelsOf(c)[0] || "Field"} → ${value}`;
+      const name = typeof c.name === "string" && c.name.trim() ? c.name.trim().slice(0, 40) : "";
+      entry.display = `${name || labelsOf(c)[0] || "Field"} → ${value}`;
       entry.ok = verdict.ok;
       entry.reason = verdict.reason;
       out.push(entry);

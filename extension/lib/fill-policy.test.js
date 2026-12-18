@@ -194,6 +194,14 @@ test("every catalog fill entry passes the policy", () => {
   }
 });
 
+test("preview uses the catalog's readable name when the console label is cryptic", () => {
+  const [e] = P.resolve([{ field: { label: ["than…"] }, kind: "text", value: "80", name: "Threshold (%)" }], {});
+  assert.strictEqual(e.display, "Threshold (%) → 80");
+  assert.deepStrictEqual(e.field.label, ["than…"]); // matching still uses the real label
+  const [plain] = P.resolve([{ field: { label: ["Bucket name"] }, kind: "text", value: "b" }], {});
+  assert.strictEqual(plain.display, "Bucket name → b");
+});
+
 console.log(`${passed} passed, ${failures.length} failed`);
 if (failures.length) {
   for (const f of failures) console.log("FAIL " + f);
