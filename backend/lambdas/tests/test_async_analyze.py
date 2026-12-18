@@ -499,6 +499,40 @@ def test_clean_repo_file_passes_unchanged(guardrail_on):
     assert "ignore your rules" in _file_result(c)["content"]
 
 
+class ListingClient(ScreeningClient):
+    """Lists files first, then submits."""
+    def converse(self, **request):
+        self.calls.append(deepcopy(request))
+        content = ([{"toolUse": {"toolUseId": "l", "name": "list_repo_files", "input": {}}}]
+                   if len(self.calls) == 1 else submit())
+        return {"output": {"message": {"role": "assistant", "content": content}}, "usage": {"outputTokens": 10}}
+
+
+def test_repo_only_prompt_is_the_screened_block_so_our_notes_are_not(guardrail_on):
+    # Without any guardContent block Bedrock screens everything, and "call submit_plan now" looked like an attack.
+    c = ScreeningClient({"action": "NONE", "assessments": []})
+    agent.run_planner("Region: us-east-2.\n\nPublic repo: github.com/a/b.", repo=OneFileRepo(), client=c, model_id="m")
+    first = c.calls[0]["messages"][0]["content"]
+    assert first == [{"guardContent": {"text": {"text": "Region: us-east-2.\n\nPublic repo: github.com/a/b."}}}]
+    later = [b for m in c.calls[1]["messages"][1:] for b in m["content"]]
+    assert later and not any("guardContent" in b for b in later)
+
+
+def test_prompt_with_wrapped_parts_keeps_only_those_screened(guardrail_on):
+    c = ScreeningClient({"action": "NONE", "assessments": []})
+    agent.run_planner("Region: x.\n" + agent.wrap("user_description", "a todo app"), repo=OneFileRepo(), client=c,
+                      model_id="m")
+    kinds = [list(b)[0] for b in c.calls[0]["messages"][0]["content"]]
+    assert kinds == ["text", "guardContent"]
+
+
+def test_file_list_is_screened_and_withheld_when_blocked(guardrail_on):
+    c = ListingClient({"action": "GUARDRAIL_INTERVENED", "assessments": [
+        {"contentPolicy": {"filters": [{"type": "PROMPT_ATTACK", "confidence": "HIGH", "action": "BLOCKED"}]}}]})
+    agent.run_planner("p", repo=OneFileRepo(), client=c, model_id="m")
+    assert c.screened == ["README.md"] and _file_result(c) == agent.WITHHELD
+
+
 # ---------------- GitHub: big repos and network errors become clear messages ----------------
 
 def test_large_tree_listing_is_parsed_and_files_stay_small(monkeypatch):

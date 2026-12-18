@@ -164,7 +164,13 @@ def run_planner(user_content: str, repo=None, region: str = "ca-central-1", clie
     model_id = model_id or os.environ["ANALYZER_MODEL_ID"]
     tools = TOOLS if repo is not None else [t for t in TOOLS if not t["toolSpec"]["name"].endswith("repo_files")
                                             and t["toolSpec"]["name"] != "read_repo_file"]
-    messages = [{"role": "user", "content": guarded(user_content)}]
+    first = guarded(user_content)
+    if _guardrail() and not any("guardContent" in b for b in first):
+        # Without any guardContent block Bedrock screens the WHOLE conversation, including our own notes
+        # ("call submit_plan now"), which tripped the prompt-attack filter. Mark this message as the screened
+        # part; tool results are screened separately (screen_untrusted).
+        first = [{"guardContent": {"text": {"text": user_content}}}]
+    messages = [{"role": "user", "content": first}]
     system = [{"text": SYSTEM.format(catalog=CATALOG_LINE, question_ids=", ".join(sorted(QUESTION_IDS)),
                                      answer_values=", ".join(sorted(ANSWER_VALUES)))}]
 
@@ -214,7 +220,9 @@ def run_planner(user_content: str, repo=None, region: str = "ca-central-1", clie
                 except (PlanError, TypeError, ValueError) as e:
                     out = {"error": f"Plan rejected: {e}. Fix it and call submit_plan again."}
             elif name == "list_repo_files" and repo is not None:
-                out = {"files": repo.list_files()}
+                files = repo.list_files()
+                ok = screen_untrusted(client, "\n".join(files)) is not None  # file names are repo data too
+                out = {"files": files} if ok else WITHHELD
             elif name == "read_repo_file" and repo is not None:
                 path = str(args.get("path", ""))[:200]
                 shown = re.sub(r"[^\w./@+-]", "_", path)  # the path is repo data too
